@@ -12,11 +12,11 @@ import pygame
 SCREEN_WIDTH = 960
 SCREEN_HEIGHT = 540
 
-'''
-Where the jet's center of mass sits in the image, as a fraction of the
-image's width and height, measured from the top-left corner. Those numbers
-are estimated from the image
-'''
+
+#Where the jet's center of mass sits in the image, as a fraction of the
+#image's width and height, measured from the top-left corner. Those numbers
+#are estimated from the image
+
 CENTER_OF_MASS_RATIO_X = 0.47
 CENTER_OF_MASS_RATIO_Y = 0.77
 
@@ -50,6 +50,12 @@ def draw_stick_bar(screen, stick):
     else:        
         pygame.draw.rect(screen, "saddlebrown", (50,SCREEN_HEIGHT*0.5,34,-(SCREEN_HEIGHT*0.5-capped_stick_bar)))
 
+def get_stick_command(last_command, target):   #you cannot tepeort stick from 0 to 0.3 instantly
+    command = last_command + target * DT
+    return command
+
+
+#AT MOST DT = AT MOST 1 RAD/S
 
 def make_target(stick, a):
         # 0.75 is just an eyeball, max angle, which is 1.05 minus the max gust of wind possible minus a little more just in case, and if the stick cant go firther its capped as
@@ -77,11 +83,11 @@ def pilot_push(pilot_mode, stick, target, theta, omega, a, I):
         u = max(-U,min(U,u)) # bound u between U and -U
         return u
     elif pilot_mode == "fbw_pd_pushback":
-        u = 10*(target - theta) - 3*omega - a * target
+        u = 10*(target - theta) - 3*omega - a * theta # mistake in previous versions fixed whopsiess
         u = max(-U,min(U,u)) # bound u between U and -U
         return u
     elif pilot_mode == "fbw_pd_best": # there is no PID since the times to stabilise have proven this not to work, since it pushes AGAINST the element -a*target(which is there to be a counterpush to the a), making the plane move a more unstable angle.. might add it just as a demonstration
-        u = (2*a+6)*(target - theta) - (a/3+5)*omega - a * target   # add the derivation of the (2*a+6) and (a/3+5)
+        u = (2*a+6)*(target - theta) - (a/3+5)*omega - a * target   # add the derivation of the (2*a+6) and (a/3+5) and the hell of the math needed for that. maybe in readme? idk
         u = max(-U,min(U,u)) # bound u between U and -U
         return u 
     elif pilot_mode == "comp":
@@ -98,14 +104,14 @@ def physics_step(theta, omega, a, gust, u_used):
 
 def new_run(lag_ms):
     # theta, omega, gust, I, queue
-    return 0.05, 0, 0, 0, [0]*round(lag_ms / 1000 / DT) # # SECONDS / DT => seconds to number of steps  ->    200 / 1000 / time per one of the 4 steps = 48 meaning 200ms is equivalent of 48 steps in our game
+    return 0.05, 0, 0, 0, [0]*round(lag_ms / 1000 / DT) # SECONDS / DT => seconds to number of steps  ->    200 / 1000 / time per one of the 4 steps = 48 meaning 200ms is equivalent of 48 steps in our game
 
 def draw_jet(screen, jet_image, theta, center_of_mass_to_image_center_x, center_of_mass_to_image_center_y):
     # Experimenting with making the plane turn around its center of mass. Complicated for some reason. 
     # Process goes like: look at original image, rotate it x degrees, position it exactly on its center 
     # of mass and copy it onto the screen. The screen fill covers the whole canvas over so many pictures
     # dont pile up on top of each other        
-    rotated_jet_image = pygame.transform.rotate(jet_image, math.degrees(theta)) # rotate the original image by the angle and store that image as the current one, turn into degrees since thats what this function uses
+    rotated_jet_image = pygame.transform.rotate(jet_image, math.degrees(theta)) # rotate the original image by the angle and store that image as the current one, turn into degrees since thats what this function uses. images are in the form of surfaces
     rotated_jet_rect = rotated_jet_image.get_rect()
     rotated_jet_rect.x = SCREEN_WIDTH / 2 - 0.5 * rotated_jet_rect.width + center_of_mass_to_image_center_x * math.cos(theta) + center_of_mass_to_image_center_y * math.sin(theta)
     rotated_jet_rect.y = SCREEN_HEIGHT / 2 - 0.5 * rotated_jet_rect.height + center_of_mass_to_image_center_y * math.cos(theta) - center_of_mass_to_image_center_x * math.sin(theta) # I almost up on this part cuz it didnt work.. you gotta split the main vector from the center of image to center of mass(that vector's magitude stays constant as it rotates since it goes from the center of the image itself to some point on the image) into two vectors but those two vectros also gain their own two vectors since they turn too and the x vector now has y component and y vector has x component and thats why we have two sin and cos per vector.. AI helped me with this minus and nudged me a little 
@@ -119,14 +125,14 @@ def get_image(image_file_name):
     return image
 
 def draw_text(text, font, text_col, x_center, y_center, screen):
-    img = font.render(text, True, text_col)
-    rect = img.get_rect(center=(x_center,y_center))
-    screen.blit(img, (rect.x,rect.y))
+    img = font.render(text, True, text_col) #convert it into an image, images are surfaces, they are like unsticked stickers so they cant be assinged a position, and rect's are like borders you place before placing that sticker
+    rect = img.get_rect(center=(x_center,y_center)) # set the center to be our deisred values. The values for rect.x and rect.y shift with it, so they are the top-left position values with our desired center, so its all good 
+    screen.blit(img, (rect.x,rect.y)) # position the image, using the top-left point with our center placed correctly
 def draw_transparent_rect(x_center, y_center, width, height, color_with_transparency, screen):
-    rectangle_surface = pygame.Surface((width, height), pygame.SRCALPHA)
+    rectangle_surface = pygame.Surface((width, height), pygame.SRCALPHA) # ensure it can be transparent with SRCALPHA.  
     rectangle_surface.fill(color_with_transparency)
 
-    rect = rectangle_surface.get_rect(center=(x_center,y_center))
+    rect = rectangle_surface.get_rect(center=(x_center,y_center)) # center the rect position
     screen.blit(rectangle_surface, (rect.x,rect.y))
 
 
@@ -163,16 +169,16 @@ async def main():
     jet_rect.x = SCREEN_WIDTH / 2 - center_of_mass_offset_x # those are just a variables tied to the rectangle pygame draws, makes it easier to use later on, adjusted for its center of mass to be in the middle
     jet_rect.y = SCREEN_HEIGHT / 2 - center_of_mass_offset_y
     #jet_rect.x, jet_rect.y = center_plane(jet_image)
-    '''
-    Complications I stumbled upon: I cannot keep track of the center of mass since 
-    the image's rectangle constantly changes dimensions and they dont stay constant
-    so I had to figure out that the center of the image always has the same position
-    and that the vector from center of mass to the center of the image is ALWAYS
-    constant since its a pivot
+    
+    #Complications I stumbled upon: I cannot keep track of the center of mass since 
+    #the image's rectangle constantly changes dimensions and they dont stay constant
+    #so I had to figure out that the center of the image always has the same position
+    #and that the vector from center of mass to the center of the image is ALWAYS
+    #constant since its a pivot
 
-    This part just calculates x and y values of that vector
+    #This part just calculates x and y values of that vector
 
-    '''
+    
     center_of_mass_to_image_center_x = 0.5 * original_jet_width * JET_SCALE - center_of_mass_offset_x
     center_of_mass_to_image_center_y = 0.5 * original_jet_height * JET_SCALE - center_of_mass_offset_y
 
@@ -189,6 +195,7 @@ async def main():
     gust = 0 # new variable that is a random push of the air in some direction, directly affecting ang. accel. and used to demonstrate our Integral stabilisation factor
     pilot_mode = "user" # user or fly by wire or the pure computer
     lag_ms = 0
+    command = 0 # overcoming the flickering of the stick not following the how quickly it may move, cuz a stick cannot teleport from -1 to 1 instantly - i need to add
     #-------------------------------------------------------------------------------
 
     
@@ -200,6 +207,7 @@ async def main():
     game_mode = next(mode_cycler)
     game_state = "start"    
     running = True
+    run_time = 0
     while running:
         ms = clock.tick(60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
         # We do not put the frame rate to be 240 because updating the screen 
@@ -211,7 +219,7 @@ async def main():
             if event.type == pygame.QUIT:
                 running = False
             
-            if event.type == pygame.KEYDOWN: # Adding 3 modes - unaided flight, fly-by-wire assisted and pure computer fly-by-wire 
+            if event.type == pygame.KEYDOWN: # Flight modes - unaided flight, fly-by-wire assisted(with a few variants) and pure computer fly-by-wire 
 
                 if game_state == "flying":
                     if event.key == pygame.K_1 or event.key == pygame.K_KP1:
@@ -286,7 +294,7 @@ async def main():
             
 
             
-            I = I + (target-theta)*DT
+            
             
             
             u = pilot_push(pilot_mode, stick, target, theta, omega, a, I)
@@ -309,6 +317,7 @@ async def main():
         for step in range(4): # Does 4 steps and ONLY THEN do we draw it, since drawing is demanding and slows down the execution    
   
             if game_state == "flying":
+                I = I + (target-theta)*DT # check where to put this, maybe outside and DT * 4?
                 queue.append(u)
                 u_used = queue.pop(0)     
                 gust = 0.992 * gust + random.gauss(0, 0.05) # 0.992 chosen so it fades to HALF of the gust in about ln(0.5)/ln(0.992) = 86.30 steps which is about 86.3 * DT = 0.359 seconds. And random values will mostly be between 0.1 and -0.1 cuz of standard deviation being 0.05 cuz 95 rule is 2*0.05 = 0.1              
@@ -326,7 +335,8 @@ async def main():
 
         #-----------------------------------------------------------------draw:
         screen.fill("skyblue")      
-        draw_jet(screen, jet_image, theta, center_of_mass_to_image_center_x, center_of_mass_to_image_center_y)        
+        draw_jet(screen, jet_image, theta, center_of_mass_to_image_center_x, center_of_mass_to_image_center_y) 
+        # draw_transparent_rect(SCREEN_WIDTH//2, round(SCREEN_HEIGHT*(0.75)), SCREEN_WIDTH, SCREEN_HEIGHT*0.25, (137, 81, 41, 255), screen)       gotta add ground
         if game_state == "flying":            
             draw_stick_bar(screen, stick)
         elif game_state == "start":
