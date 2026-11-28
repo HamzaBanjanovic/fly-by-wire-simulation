@@ -3,6 +3,7 @@ import os
 import asyncio
 import random
 import sys
+import csv
 
 from itertools import cycle # for the mode iterations
 import pygame
@@ -21,9 +22,12 @@ CENTER_OF_MASS_RATIO_X = 0.47
 CENTER_OF_MASS_RATIO_Y = 0.77
 
 
+
 JET_SCALE = 0.25
 DT = 1/240 # 1 / ((60 frames per second) * (4 repetitions per frame cuz otherwise its too slow)) -> frame and frame cancel and 1/s becomes s so 1/240s   TIME PER ONE OF THE 4 STEPS
-U = 3    
+U = 3 
+
+current_folder = os.path.dirname(os.path.abspath(__file__))
 
 #-----------------------------------
 
@@ -51,14 +55,22 @@ def draw_stick_bar(screen, stick):
         pygame.draw.rect(screen, "saddlebrown", (50,SCREEN_HEIGHT*0.5,34,-(SCREEN_HEIGHT*0.5-capped_stick_bar)))
 
 def get_stick_command(last_command, target):   #you cannot tepeort stick from 0 to 0.3 instantly
-    command = last_command + target * DT
+    command = last_command
+    if target > last_command:
+        command = last_command + 1 * DT
+        if command > target:
+            command = target
+    elif target < last_command:
+        command = last_command - 1 * DT
+        if command < target:
+            command = target
     return command
 
 
 #AT MOST DT = AT MOST 1 RAD/S
 
 def make_target(stick, a):
-        # 0.75 is just an eyeball, max angle, which is 1.05 minus the max gust of wind possible minus a little more just in case, and if the stick cant go firther its capped as
+        # 0.75 is just an eyeball, max angle, which is 1.05 minus the max gust of wind possible minus a little more just in case, and if the stick cant go firther its capped as -> to find value for a for which 0.75 is the exact max hold according to 0.5*U/a we have 0.75=0.5*U/a -> 0.75=1.5/a -> a = 2 so for all values less than two, they think they can do an angle higher than tha so we limit them since the deep stall/crash angle is 1.05 and we dont want them to get close to there and be vulnerable to the wind
         # max for a target is 0.5 * U / a derived from: alpha= a*theta + u   -> say max_theta is positive -> 0 = a * max_theta - 3 -> a * max_theta = U since U is capped at 3, target has to be capped at a certain value too. 
         # stick = 1    ->    max target 
         # the min() part just takes whatever is smaller, the sticks current push or the maximum push and uses that since we cannot exceede the max push
@@ -82,12 +94,14 @@ def pilot_push(pilot_mode, stick, target, theta, omega, a, I):
         u = 10*(target - theta) - 3*omega + 2 * I   # Implementing classical PID. Regular PD does NOT work since the plane stabilises at the wrong position because of the additional push of the a*theta. alpha = 2 * 0.3 + 10 * (0.3 - 0.3) = 0.6 while alpha = 2 * 0.375 + 10(0.3 - 0.375) = 0 so we need I to measure the addition of previous errors
         u = max(-U,min(U,u)) # bound u between U and -U
         return u
-    elif pilot_mode == "fbw_pd_pushback":
+    elif pilot_mode == "fbw_pd_hold":
         u = 10*(target - theta) - 3*omega - a * theta # mistake in previous versions fixed whopsiess
         u = max(-U,min(U,u)) # bound u between U and -U
         return u
     elif pilot_mode == "fbw_pd_best": # there is no PID since the times to stabilise have proven this not to work, since it pushes AGAINST the element -a*target(which is there to be a counterpush to the a), making the plane move a more unstable angle.. might add it just as a demonstration
-        u = (2*a+6)*(target - theta) - (a/3+5)*omega - a * target   # add the derivation of the (2*a+6) and (a/3+5) and the hell of the math needed for that. maybe in readme? idk
+        u = -a*theta + (a+6)*(target-theta) - (a/3+5)*omega   # add the derivation of the (2*a+6) and (a/3+5) and the hell of the math needed for that. maybe in readme? idk
+        # expressing it as -a*theta + (a+6)*(target-theta) - (a/3+5)*omega make it more intuitive to notice the pushback/hold and extra elemet..
+        # (2*a+6)*(target - theta) - (a/3+5)*omega - a * target   ->   Kp*(target - theta) - Kd * omega    -> when putting an equivalent to this part I made in Colab
         u = max(-U,min(U,u)) # bound u between U and -U
         return u 
     elif pilot_mode == "comp":
@@ -119,7 +133,7 @@ def draw_jet(screen, jet_image, theta, center_of_mass_to_image_center_x, center_
 
 def get_image(image_file_name):
     # Load the jet image from the same folder as the script so its accessed no matter from which place the python runs from
-    current_folder = os.path.dirname(__file__)
+    #current_folder = os.path.dirname(__file__)
     image_path = os.path.join(current_folder, image_file_name)
     image = pygame.image.load(image_path).convert_alpha()
     return image
@@ -135,6 +149,34 @@ def draw_transparent_rect(x_center, y_center, width, height, color_with_transpar
     rect = rectangle_surface.get_rect(center=(x_center,y_center)) # center the rect position
     screen.blit(rectangle_surface, (rect.x,rect.y))
 
+def add_run_to_csv(player_name, game_mode, pilot_mode, lag, a, score, CH_rating): # Adding this so I can create a mini research
+    csv_path = os.path.join(current_folder, "player_runs.csv")
+    row = [player_name, game_mode, pilot_mode, lag, a, score, CH_rating] # Cooper–Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
+    file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
+    with open(csv_path, "a", newline="") as csv_file:        
+        writer = csv.writer(csv_file)        
+        if file_is_empty:
+            writer.writerow(["Player name", "Game mode", "Pilot mode", "Lag (ms)", "Instability coefficient(a)", "Score", "CH_rating"])
+        writer.writerow(row)
+
+def draw_start_screen(screen):
+    draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, 520, 170, (0,0,0,150), screen)
+    text_font = pygame.font.SysFont("Arial", 30)
+    draw_text("Fly-by-wire fighter jet stabilisation", text_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-170//4, screen)
+    draw_text("Press SPACE to begin", text_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4+170//4, screen)
+
+def draw_crashed_screen(screen):
+    draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, 520, 170, (255,0,0,150), screen)
+    text_font = pygame.font.SysFont("Arial", 20)
+    draw_text("LOST CONTROL, press SPACE to restart", text_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-170//4, screen)
+def write_out_difficulty_details():
+    print()
+    print("1-3: Easy, no pilot compensation needed for desired aircraft performance")
+    print("4-6: Annoying but doable, minor to moderate pilot compensation needed")
+    print("7-9: Hard, considerable pilot compensation needed")
+    print("10: Impossible, desired performance not achiavable")
+    print()
+           
 
 async def main():
 
@@ -208,12 +250,16 @@ async def main():
     game_state = "start"    
     running = True
     run_time = 0
+    just_crashed = False
     while running:
         ms = clock.tick(60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
         # We do not put the frame rate to be 240 because updating the screen 
         # that many times would be demanding and its easier to do 4 physics calculations and 
         # show the plane after that finished moment
 
+
+        player_name = "a"#input("Name:")
+        
         #---------------------------------------------------------input:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -229,7 +275,7 @@ async def main():
                         pilot_mode = "fbw_pid"
                         I = 0                    
                     elif event.key == pygame.K_3 or event.key == pygame.K_KP3:
-                        pilot_mode = "fbw_pd_pushback"
+                        pilot_mode = "fbw_pd_hold"
                         I = 0
                     elif event.key == pygame.K_4 or event.key == pygame.K_KP4:
                         pilot_mode = "fbw_pd_best"
@@ -238,11 +284,11 @@ async def main():
                         I = 0
                     elif event.key == pygame.K_UP:
                         a += 1
-                        if(a == 0):
+                        if a == 0:
                             a = 1
                     elif event.key == pygame.K_DOWN:
                         a -=1
-                        if(a == 0):
+                        if a == 0:
                             a = -1
                     elif event.key == pygame.K_m:   
                         game_mode = next(mode_cycler)
@@ -288,8 +334,9 @@ async def main():
         
         if game_state == "flying":
 
-
-            target = make_target(stick, a) 
+            command = get_stick_command(command, make_target(stick, a)) 
+            target = command
+            #target = make_target(stick, a) 
             #print(target)
             
 
@@ -302,17 +349,8 @@ async def main():
             if game_mode == "ladder":
                 time += ms / 1000                
                 a = 1 + int(time//5)
-            
 
 
-
-
-
-            
-            
-            
-
-            
 
         for step in range(4): # Does 4 steps and ONLY THEN do we draw it, since drawing is demanding and slows down the execution    
   
@@ -321,16 +359,21 @@ async def main():
                 queue.append(u)
                 u_used = queue.pop(0)     
                 gust = 0.992 * gust + random.gauss(0, 0.05) # 0.992 chosen so it fades to HALF of the gust in about ln(0.5)/ln(0.992) = 86.30 steps which is about 86.3 * DT = 0.359 seconds. And random values will mostly be between 0.1 and -0.1 cuz of standard deviation being 0.05 cuz 95 rule is 2*0.05 = 0.1              
-                theta, omega = physics_step(theta, omega, a, gust, u_used)
+                theta, omega = physics_step(theta, omega, a, gust, u_used) 
 
 
                 
             elif game_state == "start": # initial game screen
                 u_used = (-1)*(2*a+6)*theta - 3*omega        
-                theta, omega = physics_step(theta, omega, a, 0, u_used)
+                theta, omega = physics_step(theta, omega, a, 0, u_used) 
             
-            if abs(theta) > 1.05: # Resets the plane when it is clear it will crash
+            if abs(theta) > 1.05 and game_state == "flying": # Resets the plane when it is clear it will crash
                 game_state = "crashed"
+                just_crashed = True
+                score = 0
+                
+
+                
                 
 
         #-----------------------------------------------------------------draw:
@@ -340,19 +383,27 @@ async def main():
         if game_state == "flying":            
             draw_stick_bar(screen, stick)
         elif game_state == "start":
-            draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, 520, 170, (0,0,0,150), screen)
-            text_font = pygame.font.SysFont("Arial", 30)
-            draw_text("Fly-by-wire fighter jet stabilisation", text_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-170//4, screen)
-            draw_text("Press SPACE to begin", text_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4+170//4, screen)
+            draw_start_screen(screen)            
         elif game_state == "crashed":
-            draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, 520, 170, (255,0,0,150), screen)
-            text_font = pygame.font.SysFont("Arial", 20)
-            draw_text("LOST CONTROL, press SPACE to restart", text_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-170//4, screen)
+            draw_crashed_screen(screen)
+            
+
             
 
         
 
-        pygame.display.flip()        
+        pygame.display.flip()    
+        
+        if just_crashed:
+            just_crashed = False
+            if game_mode == "ladder":
+                add_run_to_csv(player_name, game_mode, pilot_mode, lag_ms, a, score, "-")
+            elif game_mode == "lead":
+                write_out_difficulty_details()
+                CH_rating = input("How difficult was the tracking: ")
+                add_run_to_csv(player_name, game_mode, pilot_mode, lag_ms, a, score, CH_rating)
+                
+
         await asyncio.sleep(0) # line used for asyncio for some reason
     pygame.quit()
 
