@@ -21,11 +21,14 @@ SCREEN_HEIGHT = 540
 CENTER_OF_MASS_RATIO_X = 0.47
 CENTER_OF_MASS_RATIO_Y = 0.77
 
+CRASH_ANGLE = 1.05
 
+MAX_STICK_TRAVEL_PX = SCREEN_HEIGHT * 0.4 # How far the mouse moves from center to its -1 or +1 position of the stick
+LEAD_JET_DISTANCE = 450
 
-JET_SCALE = 0.22
 DT = 1/240 # 1 / ((60 frames per second) * (4 repetitions per frame cuz otherwise its too slow)) -> frame and frame cancel and 1/s becomes s so 1/240s   TIME PER ONE OF THE 4 STEPS
 U = 3 
+IN_BROWSER = sys.platform == "emscripten"
 
 current_folder = os.path.dirname(os.path.abspath(__file__))
 
@@ -34,7 +37,7 @@ current_folder = os.path.dirname(os.path.abspath(__file__))
 
 def read_stick(mouse_y):
         
-    stick = (SCREEN_HEIGHT/2 - mouse_y)/(SCREEN_HEIGHT*0.4) # distance from the center divided by a certain percentage of the screen, so when it exceedes it we can cap it at 1
+    stick = (SCREEN_HEIGHT/2 - mouse_y)/(MAX_STICK_TRAVEL_PX) # distance from the center divided by a certain percentage of the screen, so when it exceedes it we can cap it at 1
         
     if stick > 1: # Capping the stick at 1
         stick = 1
@@ -42,13 +45,13 @@ def read_stick(mouse_y):
         stick = -1 
     return stick
 def draw_stick_bar(screen, stick):
-    capped_stick_bar = SCREEN_HEIGHT//2-stick*(SCREEN_HEIGHT*0.4) # derived formula from the for 'stick', taking in the capped values of the stick to cap those controls, since the rectangles need the TOP/BOTTTOM position of the rectangle 
+    capped_stick_bar = SCREEN_HEIGHT//2-stick*(MAX_STICK_TRAVEL_PX) # derived formula from the for 'stick', taking in the capped values of the stick to cap those controls, since the rectangles need the TOP/BOTTTOM position of the rectangle 
     #pygame.draw.rect(screen, "white", (50,SCREEN_HEIGHT//2-(SCREEN_HEIGHT*0.4),34,SCREEN_HEIGHT*0.5 - (SCREEN_HEIGHT//2-(SCREEN_HEIGHT*0.4))))
     #pygame.draw.rect(screen, "white", (50,SCREEN_HEIGHT*0.5,34,-(SCREEN_HEIGHT*0.5-(SCREEN_HEIGHT//2+(SCREEN_HEIGHT*0.4)))))
 
     # CLEAN UP THIS PART KASNIJE
 
-    pygame.draw.rect(screen, "white", (50,SCREEN_HEIGHT//2-(SCREEN_HEIGHT*0.4),34,-2*(SCREEN_HEIGHT*0.5-(SCREEN_HEIGHT//2+(SCREEN_HEIGHT*0.4)))))
+    pygame.draw.rect(screen, "white", (50,SCREEN_HEIGHT//2-(MAX_STICK_TRAVEL_PX),34,-2*(SCREEN_HEIGHT*0.5-(SCREEN_HEIGHT//2+(MAX_STICK_TRAVEL_PX)))))
     if stick > 0: # Draw rectangles that are used for visualising the pilots push         
         pygame.draw.rect(screen, "saddlebrown", (50,capped_stick_bar,34,SCREEN_HEIGHT*0.5 - capped_stick_bar))
     else:        
@@ -77,37 +80,31 @@ def make_target(stick, a):
         # make sure the target is proportional to the stick, so when stick is max which is 100% = 1 only then it shows the full target, so it does not get to the max target halfway through the stick
     return (abs(stick)/stick)*min(abs(stick * 0.75), 0.5 * U / a) if stick != 0 else 0
 
-    # GOTTA FIX THIS ITS MESSED UP WITH NEGATIVE VALUES
-
 def mouse_y(mouse_pos):
     return pygame.mouse.get_pos()[1]
 
 def mouse_x(mouse_pos):
     return pygame.mouse.get_pos()[0]
 
-def pilot_push(pilot_mode, stick, target, theta, omega, a, I):
-    if pilot_mode == "user":
-        target = 0.75 * stick                
-        u = target*4 # 3/0.75 = 4
-        return u        
+def pilot_push(pilot_mode, stick, target, theta, omega, a, I, game_mode, lead_angle):
+    if pilot_mode == "user":                       
+        u = 3*stick
     elif pilot_mode == "fbw_pid":        
         u = 10*(target - theta) - 3*omega + 2 * I   # Implementing classical PID. Regular PD does NOT work since the plane stabilises at the wrong position because of the additional push of the a*theta. alpha = 2 * 0.3 + 10 * (0.3 - 0.3) = 0.6 while alpha = 2 * 0.375 + 10(0.3 - 0.375) = 0 so we need I to measure the addition of previous errors
-        u = max(-U,min(U,u)) # bound u between U and -U
-        return u
     elif pilot_mode == "fbw_pd_hold":
         u = 10*(target - theta) - 3*omega - a * theta # mistake in previous versions fixed whopsiess
-        u = max(-U,min(U,u)) # bound u between U and -U
-        return u
     elif pilot_mode == "fbw_pd_best": # there is no PID since the times to stabilise have proven this not to work, since it pushes AGAINST the element -a*target(which is there to be a counterpush to the a), making the plane move a more unstable angle.. might add it just as a demonstration
-        u = -a*theta + (a+6)*(target-theta) - (a/3+5)*omega   # add the derivation of the (2*a+6) and (a/3+5) and the hell of the math needed for that. maybe in readme? idk
+        u = -a*theta + (a+6)*(target-theta) - (a/3+5)*omega   # add the derivation of the (2*a+6) and (a/3+5) and the hell of the math needed for that. maybe in readme? or just upload the whole maturski i samo kazem na kojim je stranicama? idk
         # expressing it as -a*theta + (a+6)*(target-theta) - (a/3+5)*omega make it more intuitive to notice the pushback/hold and extra elemet..
         # (2*a+6)*(target - theta) - (a/3+5)*omega - a * target   ->   Kp*(target - theta) - Kd * omega    -> when putting an equivalent to this part I made in Colab
-        u = max(-U,min(U,u)) # bound u between U and -U
-        return u 
     elif pilot_mode == "comp":
-        u = (2*a+6)*(0 - theta) - (a/3+5)*omega
-        u = max(-U,min(U,u)) # bound u between U and -U
-        return u
+        if game_mode == "freeflight" or game_mode == "ladder":
+            u = -a*theta + (a+6)*(0-theta) - (a/3+5)*omega
+        elif game_mode == "lead":
+            u = -a*theta + (a+6)*(lead_angle-theta) - (a/3+5)*omega
+    u = max(-U,min(U,u)) # bound u between U and -U
+    return u
+
 
 
 def physics_step(theta, omega, a, gust, u_used):
@@ -117,8 +114,8 @@ def physics_step(theta, omega, a, gust, u_used):
     return theta, omega
 
 def new_run(lag_ms):
-    # theta, omega, gust, I, queue
-    return 0.05, 0, 0, 0, [0]*round(lag_ms / 1000 / DT) # SECONDS / DT => seconds to number of steps  ->    200 / 1000 / time per one of the 4 steps = 48 meaning 200ms is equivalent of 48 steps in our game
+    # theta, omega, gust, I, queue, command, run_time, lead_angle
+    return 0.05, 0, 0, 0, [0]*round(lag_ms / 1000 / DT), 0, 0, 0 # SECONDS / DT => seconds to number of steps  ->    200 / 1000 / time per one of the 4 steps = 48 meaning 200ms is equivalent of 48 steps in our game
 
 def get_image(image_file_name):
     # Load the jet image from the same folder as the script so its accessed no matter from which place the python runs from
@@ -139,14 +136,17 @@ def draw_transparent_rect(x_center, y_center, width, height, color_with_transpar
     screen.blit(rectangle_surface, (rect.x,rect.y))
 
 def add_run_to_csv(player_name, game_mode, pilot_mode, lag, a, score, CH_rating): # Adding this so I can create a mini research
-    csv_path = os.path.join(current_folder, "player_runs.csv")
-    row = [player_name, game_mode, pilot_mode, lag, a, score, CH_rating] # Cooper–Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
-    file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
-    with open(csv_path, "a", newline="") as csv_file:        
-        writer = csv.writer(csv_file)        
-        if file_is_empty:
-            writer.writerow(["Player name", "Game mode", "Pilot mode", "Lag (ms)", "Instability coefficient(a)", "Score", "CH_rating"])
-        writer.writerow(row)
+    if IN_BROWSER:
+        return
+    else:
+        csv_path = os.path.join(current_folder, "player_runs.csv")
+        row = [player_name, game_mode, pilot_mode, lag, a, score, CH_rating] # Cooper–Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
+        file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
+        with open(csv_path, "a", newline="") as csv_file:        
+            writer = csv.writer(csv_file)        
+            if file_is_empty:
+                writer.writerow(["Player name", "Game mode", "Pilot mode", "Lag (ms)", "Instability coefficient(a)", "Score", "CH_rating"])
+            writer.writerow(row)
 
 def draw_start_screen(screen, game_mode):
     rectangle_width = 520
@@ -178,7 +178,7 @@ def draw_a_jet(screen, original_jet_image, angle, position_from_center_x, positi
     #constant since its a pivot
 
     # Experimenting with making the plane turn around its center of mass. Complicated for some reason. 
-    # Process goes like: look at original image, rotate it x degrees, position it exactly on its center 
+    # Process goes like: look at original image, rotate it x degrres, position it exactly on its center 
     # of mass and copy it onto the screen. The screen fill covers the whole canvas over so many pictures
     # dont pile up on top of each other        
        
@@ -186,13 +186,13 @@ def draw_a_jet(screen, original_jet_image, angle, position_from_center_x, positi
     final_jet_width = final_jet_image.get_width()
     final_jet_height = final_jet_image.get_height()
 
-    center_of_mass_offset_x = CENTER_OF_MASS_RATIO_X * final_jet_width * scale
-    center_of_mass_offset_y = CENTER_OF_MASS_RATIO_Y * final_jet_height * scale
+    center_of_mass_offset_x = CENTER_OF_MASS_RATIO_X * final_jet_width
+    center_of_mass_offset_y = CENTER_OF_MASS_RATIO_Y * final_jet_height
 
-    center_of_mass_to_image_center_x = 0.5 * final_jet_width * scale - center_of_mass_offset_x
-    center_of_mass_to_image_center_y = 0.5 * final_jet_height * scale - center_of_mass_offset_y
+    center_of_mass_to_image_center_x = 0.5 * final_jet_width - center_of_mass_offset_x
+    center_of_mass_to_image_center_y = 0.5 * final_jet_height - center_of_mass_offset_y
 
-    rotated_jet_image = pygame.transform.rotate(final_jet_image, math.degrees(angle)) # rotate the original image by the angle and store that image as the current one, turn into degrees since thats what this function uses. images are in the form of surfaces
+    rotated_jet_image = pygame.transform.rotate(final_jet_image, math.degrees(angle)) # rotate the original image by the angle and store that image as the current one, turn into degrees from radians since thats what this function uses. images are in the form of surfaces
     rotated_jet_rect = rotated_jet_image.get_rect()
     rotated_jet_rect.x = SCREEN_WIDTH / 2 - 0.5 * rotated_jet_rect.width + center_of_mass_to_image_center_x * math.cos(angle) + center_of_mass_to_image_center_y * math.sin(angle) + position_from_center_x
     rotated_jet_rect.y = SCREEN_HEIGHT / 2 - 0.5 * rotated_jet_rect.height + center_of_mass_to_image_center_y * math.cos(angle) - center_of_mass_to_image_center_x * math.sin(angle) - position_from_center_y # I almost up on this part cuz it didnt work.. you gotta split the main vector from the center of image to center of mass(that vector's magitude stays constant as it rotates since it goes from the center of the image itself to some point on the image) into two vectors but those two vectros also gain their own two vectors since they turn too and the x vector now has y component and y vector has x component and thats why we have two sin and cos per vector.. AI helped me with this minus and nudged me a little 
@@ -201,23 +201,59 @@ def draw_a_jet(screen, original_jet_image, angle, position_from_center_x, positi
 
 def draw_player_jet_gunsight(theta):
     x = SCREEN_HEIGHT/2 + 240 * cos(theta)
-    x = SCREEN_HEIGHT/2 - 240 * sin(theta)
+    y = SCREEN_HEIGHT/2 - 240 * sin(theta)
+
+def draw_everything(screen, jet_image, theta, lead_angle, stick, game_mode, game_state):
+    screen.fill("skyblue")      
+    #draw_jet(screen, player_jet_image, theta, center_of_mass_to_image_center_x, center_of_mass_to_image_center_y)
+    #draw_lead_jet(screen, target_jet_image, center_of_mass_to_image_center_x_small, center_of_mass_to_image_center_y_small, run_time)
+    draw_a_jet(screen, jet_image, theta, 0, 0, 0.22)
+    if game_mode == "lead":
+        draw_a_jet(screen, jet_image, lead_angle, LEAD_JET_DISTANCE*math.cos(lead_angle), LEAD_JET_DISTANCE*math.sin(lead_angle), 0.1)
+    # draw_transparent_rect(SCREEN_WIDTH//2, round(SCREEN_HEIGHT*(0.75)), SCREEN_WIDTH, SCREEN_HEIGHT*0.25, (137, 81, 41, 255), screen)       gotta add ground
+    if game_state == "flying":            
+        draw_stick_bar(screen, stick)
+    elif game_state == "start":
+        draw_start_screen(screen, game_mode)            
+    elif game_state == "crashed":
+        draw_crashed_screen(screen)       
+
+    
+
+    pygame.display.flip()
 
 
 
+def center_screen_in_web(): # ai helped, I didnt know how to center it
+    if sys.platform == "emscripten":   # if its inside browser
+        import platform # gives python acccess to the webapge my game is on
+        platform.window.config.user_canvas = 1 # dont allow pybag to resize it
+        platform.window.canvas.style.width = f"{SCREEN_WIDTH}px" # resize it as is here
+        platform.window.canvas.style.height = f"{SCREEN_HEIGHT}px"
+        platform.window.canvas.style.margin = "auto" 
 
+def get_decreased_queue(lag_ms, queue):
+    new_queue_length = round(lag_ms / 1000 / DT)
+    difference = len(queue) - new_queue_length
+    for _ in range(difference):
+        del queue[0]
+    return queue
+def get_increased_queue(lag_ms, queue):
+    new_queue_length = round(lag_ms / 1000 / DT)
+    difference = new_queue_length - len(queue)
+    if len(queue) != 0:
+        queue = [queue[0]]*difference + queue
+    else:
+        queue = [0]*difference + queue
+    return queue
 
 async def main():
 
     pygame.init()
     screen = pygame.display.set_mode((SCREEN_WIDTH,SCREEN_HEIGHT))
     # This is just resizing it in web since it was over the whole screen and really hard to play:
-    if sys.platform == "emscripten":   # if its inside browser
-        import platform # gives python acccess to the webapge my game is on
-        platform.window.config.user_canvas = 1 # dont allow pybag to resize it
-        platform.window.canvas.style.width = f"{SCREEN_WIDTH}px" # resize it as is here
-        platform.window.canvas.style.height = f"{SCREEN_HEIGHT}px"
-        platform.window.canvas.style.margin = "auto"    
+    
+    center_screen_in_web()   
 
     clock = pygame.time.Clock()
 
@@ -229,9 +265,12 @@ async def main():
     #-----------------------------------------------------------------------------------
 
 
-    a = 0.5
+    a = 1
+    a_preset = [1, 2, 4, 9, 21]
+    a_counter = 0
+
     I = 0
-    theta = 0.05  # Degrees for a change, not radians, cunterclockwise as a unit-circle
+    theta = 0.05  # Radians, cunterclockwise as a unit-circle
     omega = 0
     alpha = 0
     stick = 0
@@ -241,9 +280,19 @@ async def main():
     command = 0 # overcoming the flickering of the stick not following the how quickly it may move, cuz a stick cannot teleport from -1 to 1 instantly - i need to add
     #-------------------------------------------------------------------------------
 
-    
+    key_pressed_to_pilot_mode = {
+        pygame.K_1:"user", 
+        pygame.K_KP1:"user", 
+        pygame.K_2:"fbw_pid", 
+        pygame.K_KP2:"fbw_pid", 
+        pygame.K_3:"fbw_pd_hold", 
+        pygame.K_KP3:"fbw_pd_hold", 
+        pygame.K_4:"fbw_pd_best", 
+        pygame.K_KP4:"fbw_pd_best", 
+        pygame.K_5:"comp", 
+        pygame.K_KP5:"comp"}
 
-    time = 0
+    ladder_time = 0
     ladder = False
     game_mode_list = ["freeflight", "ladder", "lead"]
     mode_cycler = cycle(game_mode_list)
@@ -253,6 +302,7 @@ async def main():
     run_time = 0
     just_crashed = False
     lead_angle = 0
+    on_target = 0
     while running:
         ms = clock.tick(60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
         # We do not put the frame rate to be 240 because updating the screen 
@@ -271,80 +321,63 @@ async def main():
                 running = False
             
             if event.type == pygame.KEYDOWN: # Flight modes - unaided flight, fly-by-wire assisted(with a few variants) and pure computer fly-by-wire 
-
+                
                 if game_state == "flying":
-                    if event.key == pygame.K_1 or event.key == pygame.K_KP1:
-                        pilot_mode = "user"
-                        
+                    if event.key in key_pressed_to_pilot_mode:
+                        pilot_mode = key_pressed_to_pilot_mode[event.key] 
                         I = 0
                         if game_mode == "ladder" or game_mode == "lead": # should I do this the other way around
                             game_state = "start"
+                        elif game_mode == "freeflight":
+                            command = theta
+
+                    elif event.key == pygame.K_UP:                        
+                        a_counter += 1
+                        if a_counter > len(a_preset)-1:
+                            a_counter -= 1
+                        a = a_preset[a_counter]
                         
-                    elif event.key == pygame.K_2 or event.key == pygame.K_KP2:
-                        pilot_mode = "fbw_pid"
-                        I = 0
-                        if game_mode == "ladder" or game_mode == "lead":
-                            game_state = "start"      
-                    elif event.key == pygame.K_3 or event.key == pygame.K_KP3:
-                        pilot_mode = "fbw_pd_hold"
-                        I = 0
-                        if game_mode == "ladder" or game_mode == "lead":
-                            game_state = "start"
-                    elif event.key == pygame.K_4 or event.key == pygame.K_KP4:
-                        pilot_mode = "fbw_pd_best"
-                        if game_mode == "ladder" or game_mode == "lead":
-                            game_state = "start"
-                    elif event.key == pygame.K_5 or event.key == pygame.K_KP5:
-                        pilot_mode = "comp"
-                        I = 0
-                        if game_mode == "ladder" or game_mode == "lead":
-                            game_state = "start"
-                    elif event.key == pygame.K_UP:
-                        a += 1
-                        if a == 0:
-                            a = 1
                     elif event.key == pygame.K_DOWN:
-                        a -=1
-                        if a == 0:
-                            a = -1
+                        a_counter -= 1
+                        if a_counter < 0:
+                            a_counter += 1
+                        a = a_preset[a_counter]
                     elif event.key == pygame.K_m:   
                         game_mode = next(mode_cycler)
                         game_state = "start"
                         print(game_mode)
                     elif event.key == pygame.K_r:
                         game_state = "start"
-                    elif event.key == pygame.K_RIGHT:
-                        lag_ms += 50
-                        queue = [0]*round(lag_ms / 1000 / DT) + queue
-                    elif event.key == pygame.K_LEFT:
-                        lag_ms = max(0, lag_ms - 50)
-                        queue = [0]*round(lag_ms / 1000 / DT) + queue
+                    elif event.key == pygame.K_RIGHT:                        
+                        lag_ms += 50                        
+                        queue = get_increased_queue(lag_ms, queue)                        
+                    elif event.key == pygame.K_LEFT:                        
+                        lag_ms = max(0, lag_ms - 50)                        
+                        queue = get_decreased_queue(lag_ms, queue)
+                        
+                        
 
-                elif game_state == "start":                        
+                elif game_state == "start" or game_state == "crashed":                        
                     if event.key == pygame.K_SPACE:
                         game_state = "flying"
-                        theta, omega, gust, I, queue = new_run(lag_ms)
-                        command = 0
-                elif game_state == "crashed":
-                    if event.key == pygame.K_SPACE:
-                        game_state = "flying"
-                        theta, omega, gust, I, queue = new_run(lag_ms)
-                        command = 0
+                        theta, omega, gust, I, queue, command, run_time, lead_angle = new_run(lag_ms) 
+
+                        
+                
+                        
 
                     
-
-
-        if pygame.mouse.get_pressed()[0]:
-            running = False
+        
+        
 
         if game_state == "flying":           
             stick = read_stick(mouse_y(pygame.mouse.get_pos()))
             
             
+            
+            
         elif game_state == "start":
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
+            pass
 
 
         
@@ -356,11 +389,14 @@ async def main():
 
             command = get_stick_command(command, make_target(stick, a))  # real fly by wire computers refresh between 40 and 80 times a second
             target = command
-            u = pilot_push(pilot_mode, stick, target, theta, omega, a, I)
+            u = pilot_push(pilot_mode, stick, target, theta, omega, a, I, game_mode, lead_angle)
                 
-            if game_mode == "ladder":
-                time += ms / 1000                
-                a = 1 + int(time//5)
+            if game_mode == "ladder":                                
+                a = 1 + int(run_time//5)
+                if a > 40:
+                    game_state = "crashed"
+                    just_crashed = True
+
 
 
         steps_per_frame = max(1, round((1/DT)/(1000/ms)))  # At the desired frame rate, it mathces the 4 frames needed (240 / 60 = 4)  and at lower frame rates it increases the amount of repetitions ensuring that the game runs at the same rate even if the pc is slow (for example fps = 30 then the repetitions are 240 / 30 = 8, so it catches up and it moves as usual, just a little more jumpy and laggy)
@@ -372,9 +408,16 @@ async def main():
                 u_used = queue.pop(0)     
                 gust = 0.992 * gust + random.gauss(0, 0.05) # 0.992 chosen so it fades to HALF of the gust in about ln(0.5)/ln(0.992) = 86.30 steps which is about 86.3 * DT = 0.359 seconds. And random values will mostly be between 0.1 and -0.1 cuz of standard deviation being 0.05 cuz 95 rule is 2*0.05 = 0.1              
                 theta, omega = physics_step(theta, omega, a, gust, u_used) 
-                lead_angle = math.sin(run_time)
+                lead_angle = math.sin(run_time/4)
                 run_time += DT
-                print(round((1/DT)/(1000/ms)))
+
+                if game_mode == "lead":
+                    if abs(theta-lead_angle) < math.radians(5):
+                        on_target = on_target + DT
+                        
+
+                
+                
                 
 
                 
@@ -382,10 +425,10 @@ async def main():
                 u_used = (-1)*(2*a+6)*theta - 3*omega        
                 theta, omega = physics_step(theta, omega, a, 0, u_used) 
             
-            if abs(theta) > 1.05 and game_state == "flying": # Resets the plane when it is clear it will crash
+            if abs(theta) > CRASH_ANGLE and game_state == "flying": # Resets the plane when it is clear it will crash
                 game_state = "crashed"
                 just_crashed = True
-                score = 0
+                
                 
                 
 
@@ -393,33 +436,17 @@ async def main():
                 
 
         #-----------------------------------------------------------------draw:
-        screen.fill("skyblue")      
-        #draw_jet(screen, player_jet_image, theta, center_of_mass_to_image_center_x, center_of_mass_to_image_center_y)
-        #draw_lead_jet(screen, target_jet_image, center_of_mass_to_image_center_x_small, center_of_mass_to_image_center_y_small, run_time)
-        draw_a_jet(screen, jet_image, theta, 0, 0, 0.22)
-        if game_mode == "lead":
-            draw_a_jet(screen, jet_image, lead_angle, 450*math.cos(lead_angle), 450*math.sin(lead_angle), 0.1)
-        # draw_transparent_rect(SCREEN_WIDTH//2, round(SCREEN_HEIGHT*(0.75)), SCREEN_WIDTH, SCREEN_HEIGHT*0.25, (137, 81, 41, 255), screen)       gotta add ground
-        if game_state == "flying":            
-            draw_stick_bar(screen, stick)
-        elif game_state == "start":
-            draw_start_screen(screen, game_mode)            
-        elif game_state == "crashed":
-            draw_crashed_screen(screen)
-            
-            
-
-            
-
+        draw_everything(screen, jet_image, theta, lead_angle, stick, game_mode, game_state)
         
 
-        pygame.display.flip()    
-        
         if just_crashed:
             just_crashed = False
             if game_mode == "ladder":
+                score = a-1
                 add_run_to_csv(player_name, game_mode, pilot_mode, lag_ms, a, score, "-")
+                
             elif game_mode == "lead":
+                score = on_target # ajdust this
                 write_out_difficulty_details()
                 CH_rating = input("How difficult was the tracking: ")
                 add_run_to_csv(player_name, game_mode, pilot_mode, lag_ms, a, score, CH_rating)
