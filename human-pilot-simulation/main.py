@@ -10,8 +10,8 @@ import pygame
 
 #--------------------------------------------------------------------
 
-SCREEN_WIDTH = 960
-SCREEN_HEIGHT = 540
+SCREEN_WIDTH = 1200
+SCREEN_HEIGHT = 675
 
 
 #Where the jet's center of mass sits in the image, as a fraction of the
@@ -24,7 +24,9 @@ CENTER_OF_MASS_RATIO_Y = 0.77
 CRASH_ANGLE = 1.05
 
 MAX_STICK_TRAVEL_PX = SCREEN_HEIGHT * 0.4 # How far the mouse moves from center to its -1 or +1 position of the stick
-LEAD_JET_DISTANCE = 450
+LEAD_JET_DISTANCE = 0.67 * SCREEN_HEIGHT
+
+TARGET_ALIGNMENT_TOLERANCE = math.radians(5) #degrees
 
 DT = 1/240 # 1 / ((60 frames per second) * (4 repetitions per frame cuz otherwise its too slow)) -> frame and frame cancel and 1/s becomes s so 1/240s   TIME PER ONE OF THE 4 STEPS
 U = 3 
@@ -35,14 +37,9 @@ current_folder = os.path.dirname(os.path.abspath(__file__))
 #-----------------------------------
 
 
-def read_stick(mouse_y):
-        
+def read_stick(mouse_y):        
     stick = (SCREEN_HEIGHT/2 - mouse_y)/(MAX_STICK_TRAVEL_PX) # distance from the center divided by a certain percentage of the screen, so when it exceedes it we can cap it at 1
-        
-    if stick > 1: # Capping the stick at 1
-        stick = 1
-    elif stick < -1:
-        stick = -1 
+    stick = max(-1, min(stick, 1))
     return stick
 def draw_stick_bar(screen, stick):
     capped_stick_bar = SCREEN_HEIGHT//2-stick*(MAX_STICK_TRAVEL_PX) # derived formula from the for 'stick', taking in the capped values of the stick to cap those controls, since the rectangles need the TOP/BOTTTOM position of the rectangle 
@@ -72,7 +69,7 @@ def get_stick_command(last_command, target):   #you cannot tepeort stick from 0 
 
 #AT MOST DT = AT MOST 1 RAD/S
 
-def make_target(stick, a):
+def make_target(stick, a): # CLEAN UPPP
         # 0.75 is just an eyeball, max angle, which is 1.05 minus the max gust of wind possible minus a little more just in case, and if the stick cant go firther its capped as -> to find value for a for which 0.75 is the exact max hold according to 0.5*U/a we have 0.75=0.5*U/a -> 0.75=1.5/a -> a = 2 so for all values less than two, they think they can do an angle higher than tha so we limit them since the deep stall/crash angle is 1.05 and we dont want them to get close to there and be vulnerable to the wind
         # max for a target is 0.5 * U / a derived from: alpha= a*theta + u   -> say max_theta is positive -> 0 = a * max_theta - 3 -> a * max_theta = U since U is capped at 3, target has to be capped at a certain value too. 
         # stick = 1    ->    max target 
@@ -80,15 +77,19 @@ def make_target(stick, a):
         # make sure the target is proportional to the stick, so when stick is max which is 100% = 1 only then it shows the full target, so it does not get to the max target halfway through the stick
     return (abs(stick)/stick)*min(abs(stick * 0.75), 0.5 * U / a) if stick != 0 else 0
 
+def make_max_target(a): 
+    return min(0.75, 0.5 * U / a)
+
 def mouse_y(mouse_pos):
     return pygame.mouse.get_pos()[1]
 
 def mouse_x(mouse_pos):
     return pygame.mouse.get_pos()[0]
 
-def pilot_push(pilot_mode, stick, target, theta, omega, a, I, game_mode, lead_angle):
+def pilot_push(pilot_mode, target, theta, omega, a, game_mode, I=0, stick=0, lead_angle=0):
     if pilot_mode == "user":                       
         u = 3*stick
+        
     elif pilot_mode == "fbw_pid":        
         u = 10*(target - theta) - 3*omega + 2 * I   # Implementing classical PID. Regular PD does NOT work since the plane stabilises at the wrong position because of the additional push of the a*theta. alpha = 2 * 0.3 + 10 * (0.3 - 0.3) = 0.6 while alpha = 2 * 0.375 + 10(0.3 - 0.375) = 0 so we need I to measure the addition of previous errors
     elif pilot_mode == "fbw_pd_hold":
@@ -115,7 +116,7 @@ def physics_step(theta, omega, a, gust, u_used):
 
 def new_run(lag_ms):
     # theta, omega, gust, I, queue, command, run_time, lead_angle
-    return 0.05, 0, 0, 0, [0]*round(lag_ms / 1000 / DT), 0, 0, 0 # SECONDS / DT => seconds to number of steps  ->    200 / 1000 / time per one of the 4 steps = 48 meaning 200ms is equivalent of 48 steps in our game
+    return 0.05, 0, 0, 0, [0]*get_queue_length(lag_ms), 0, 0, 0 # SECONDS / DT => seconds to number of steps  ->    200 / 1000 / time per one of the 4 steps = 48 meaning 200ms is equivalent of 48 steps in our game
 
 def get_image(image_file_name):
     # Load the jet image from the same folder as the script so its accessed no matter from which place the python runs from
@@ -135,7 +136,7 @@ def draw_transparent_rect(x_center, y_center, width, height, color_with_transpar
     rect = rectangle_surface.get_rect(center=(x_center,y_center)) # center the rect position
     screen.blit(rectangle_surface, (rect.x,rect.y))
 
-def add_run_to_csv(player_name, game_mode, pilot_mode, lag, a, score, CH_rating): # Adding this so I can create a mini research
+def add_run_to_csv(player_name, game_mode, pilot_mode, lag, a, score, CH_rating="-"): # Adding this so I can create a mini research
     if IN_BROWSER:
         return
     else:
@@ -152,11 +153,11 @@ def draw_start_screen(screen, game_mode):
     rectangle_width = 520
     rectangle_height = 170
     draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, rectangle_width, rectangle_height, (0,0,0,150), screen)
-    text_font_1 = pygame.font.SysFont("Arial", 30)
-    text_font_2 = pygame.font.SysFont("Arial", 20)
-    draw_text("Fly-by-wire fighter jet stabilisation", text_font_1, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-rectangle_height//4, screen)
-    draw_text("Press SPACE to begin", text_font_1, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4, screen)
-    draw_text(f"Current game mode: {game_mode}", text_font_2, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4+rectangle_height//4+rectangle_height//8, screen)
+    title_font = pygame.font.SysFont("Arial", 30)
+    small_font = pygame.font.SysFont("Arial", 20)
+    draw_text("Fly-by-wire fighter jet stabilisation", title_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-rectangle_height//4, screen)
+    draw_text("Press SPACE to begin", title_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4, screen)
+    draw_text(f"Current game mode: {game_mode}", small_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4+rectangle_height//4+rectangle_height//8, screen)
 
 def draw_crashed_screen(screen):
     draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, 520, 170, (255,0,0,150), screen)
@@ -170,7 +171,7 @@ def write_out_difficulty_details():
     print("10: Impossible, desired performance not achiavable")
     print()
            
-def draw_a_jet(screen, original_jet_image, angle, position_from_center_x, position_from_center_y, scale):
+def draw_a_jet(screen, original_jet_image, angle, position_from_center_x, position_from_center_y, scale, run_time=0):
     #Complications I stumbled upon: I cannot keep track of the center of mass since 
     #the image's rectangle constantly changes dimensions and they dont stay constant
     #so I had to figure out that the center of the image always has the same position
@@ -194,33 +195,42 @@ def draw_a_jet(screen, original_jet_image, angle, position_from_center_x, positi
 
     rotated_jet_image = pygame.transform.rotate(final_jet_image, math.degrees(angle)) # rotate the original image by the angle and store that image as the current one, turn into degrees from radians since thats what this function uses. images are in the form of surfaces
     rotated_jet_rect = rotated_jet_image.get_rect()
-    rotated_jet_rect.x = SCREEN_WIDTH / 2 - 0.5 * rotated_jet_rect.width + center_of_mass_to_image_center_x * math.cos(angle) + center_of_mass_to_image_center_y * math.sin(angle) + position_from_center_x
-    rotated_jet_rect.y = SCREEN_HEIGHT / 2 - 0.5 * rotated_jet_rect.height + center_of_mass_to_image_center_y * math.cos(angle) - center_of_mass_to_image_center_x * math.sin(angle) - position_from_center_y # I almost up on this part cuz it didnt work.. you gotta split the main vector from the center of image to center of mass(that vector's magitude stays constant as it rotates since it goes from the center of the image itself to some point on the image) into two vectors but those two vectros also gain their own two vectors since they turn too and the x vector now has y component and y vector has x component and thats why we have two sin and cos per vector.. AI helped me with this minus and nudged me a little 
+    rotated_jet_rect.x = SCREEN_WIDTH // 2 - rotated_jet_rect.width // 2 + center_of_mass_to_image_center_x * math.cos(angle) + center_of_mass_to_image_center_y * math.sin(angle) + position_from_center_x
+    rotated_jet_rect.y = SCREEN_HEIGHT // 2 - rotated_jet_rect.height // 2 + center_of_mass_to_image_center_y * math.cos(angle) - center_of_mass_to_image_center_x * math.sin(angle) - position_from_center_y + round(6 * math.sin((run_time/4.8)*2*3.14)) # I almost up on this part cuz it didnt work.. you gotta split the main vector from the center of image to center of mass(that vector's magitude stays constant as it rotates since it goes from the center of the image itself to some point on the image) into two vectors but those two vectros also gain their own two vectors since they turn too and the x vector now has y component and y vector has x component and thats why we have two sin and cos per vector.. AI helped me with this minus and nudged me a little 
     screen.blit(rotated_jet_image, (rotated_jet_rect.x, rotated_jet_rect.y))    # image is copied onto the surface and put on a position  
 
+def draw_gunsight(screen, original_gunsight_image, angle, position_from_center_x, position_from_center_y, scale=1):
+           
+    final_gunsight_image = pygame.transform.scale_by(original_gunsight_image, scale)
+    gunsight_rect = final_gunsight_image.get_rect()
+    gunsight_rect.x = SCREEN_WIDTH // 2 + position_from_center_x - gunsight_rect.width // 2
+    gunsight_rect.y = SCREEN_HEIGHT // 2 - position_from_center_y - gunsight_rect.height // 2
+    screen.blit(final_gunsight_image, gunsight_rect)    # image is copied onto the surface and put on a position  
 
-def draw_player_jet_gunsight(theta):
-    x = SCREEN_HEIGHT/2 + 240 * cos(theta)
-    y = SCREEN_HEIGHT/2 - 240 * sin(theta)
 
-def draw_everything(screen, jet_image, theta, lead_angle, stick, game_mode, game_state):
-    screen.fill("skyblue")      
+def draw_everything(screen, jet_image, lead_jet_image, current_gunsight_image, theta, lead_angle, stick, game_mode, game_state, run_time):
+    #screen.fill("skyblue")      
     #draw_jet(screen, player_jet_image, theta, center_of_mass_to_image_center_x, center_of_mass_to_image_center_y)
     #draw_lead_jet(screen, target_jet_image, center_of_mass_to_image_center_x_small, center_of_mass_to_image_center_y_small, run_time)
-    draw_a_jet(screen, jet_image, theta, 0, 0, 0.22)
+    
     if game_mode == "lead":
-        draw_a_jet(screen, jet_image, lead_angle, LEAD_JET_DISTANCE*math.cos(lead_angle), LEAD_JET_DISTANCE*math.sin(lead_angle), 0.1)
+        draw_a_jet(screen, lead_jet_image, lead_angle, LEAD_JET_DISTANCE*math.cos(lead_angle), LEAD_JET_DISTANCE*math.sin(lead_angle), 0.35)
+        draw_gunsight(screen, current_gunsight_image, theta, LEAD_JET_DISTANCE*math.cos(theta), LEAD_JET_DISTANCE*math.sin(theta))
     # draw_transparent_rect(SCREEN_WIDTH//2, round(SCREEN_HEIGHT*(0.75)), SCREEN_WIDTH, SCREEN_HEIGHT*0.25, (137, 81, 41, 255), screen)       gotta add ground
+    draw_a_jet(screen, jet_image, theta, 0, 0, 0.18, run_time)
     if game_state == "flying":            
         draw_stick_bar(screen, stick)
     elif game_state == "start":
         draw_start_screen(screen, game_mode)            
     elif game_state == "crashed":
-        draw_crashed_screen(screen)       
+        draw_crashed_screen(screen)    
+    
+    pygame.display.flip()
+          
 
     
 
-    pygame.display.flip()
+    
 
 
 
@@ -233,19 +243,59 @@ def center_screen_in_web(): # ai helped, I didnt know how to center it
         platform.window.canvas.style.margin = "auto" 
 
 def get_decreased_queue(lag_ms, queue):
-    new_queue_length = round(lag_ms / 1000 / DT)
+    new_queue_length = get_queue_length(lag_ms)
     difference = len(queue) - new_queue_length
     for _ in range(difference):
         del queue[0]
     return queue
 def get_increased_queue(lag_ms, queue):
-    new_queue_length = round(lag_ms / 1000 / DT)
+    new_queue_length = get_queue_length(lag_ms)
     difference = new_queue_length - len(queue)
     if len(queue) != 0:
         queue = [queue[0]]*difference + queue
     else:
         queue = [0]*difference + queue
     return queue
+
+def get_queue_length(lag_ms):
+    return round(lag_ms / 1000 / DT)
+
+def draw_background(screen, layers, run_time): # Suprisingly easy to implement paralax scrolling with some images made in layers.. AI helped me with those constants for speed
+    for file_name, layer in layers.items():
+        
+        if file_name == "01_sky.png" or file_name == "02_sun.png":
+            screen.blit(layer, (0,0))
+        elif file_name == "03_clouds_high.png":
+            screen.blit(layer, (-(7.5*run_time)%SCREEN_WIDTH,0))
+            screen.blit(layer, (-(7.5*run_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
+        elif file_name == "04_mountains_far.png":
+            screen.blit(layer, (-(18*run_time)%SCREEN_WIDTH,0))
+            screen.blit(layer, (-(18*run_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
+        elif file_name == "05_clouds_mid.png":
+            screen.blit(layer, (-(30*run_time)%SCREEN_WIDTH,0))
+            screen.blit(layer, (-(30*run_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
+        elif file_name == "06_mountains_near.png":
+            screen.blit(layer, (-(45*run_time)%SCREEN_WIDTH,0))
+            screen.blit(layer, (-(45*run_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
+        elif file_name == "07a_hills_back.png":
+            screen.blit(layer, (-(75*run_time)%SCREEN_WIDTH,0))
+            screen.blit(layer, (-(75*run_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
+        elif file_name == "07b_hills_middle.png":
+            screen.blit(layer, (-(108*run_time)%SCREEN_WIDTH,0))
+            screen.blit(layer, (-(108*run_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
+        elif file_name == "07c_hills_front.png":
+            screen.blit(layer, (-(150*run_time)%SCREEN_WIDTH,0))
+            screen.blit(layer, (-(150*run_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
+        elif file_name == "08_clouds_front.png":
+            screen.blit(layer, (-(37.5*run_time)%SCREEN_WIDTH,0))
+            screen.blit(layer, (-(37.5*run_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
+        #screen.blit(layer, ((7.5*run_time)%SCREEN_WIDTH,0))
+            #screen.blit(layer, (x - SCREEN_WIDTH,0))
+
+
+    
+
+
 
 async def main():
 
@@ -260,19 +310,31 @@ async def main():
 
     #------------------------------------------    
     
-    jet_image = get_image("jet.png")    
-
+    jet_image = get_image("jet1.png")
+    yellow_gunsight_image = get_image("gunsight_yellow.png")
+    red_gunsight_image = get_image("gunsight_red.png")
+    current_gunsight_image = yellow_gunsight_image
+    lead_jet_image = get_image("jet2.png")
+    layers = {}
+    bg_folder = os.path.join(current_folder, "backgrounds") 
+    for file_name in os.listdir(bg_folder):
+        file_path = os.path.join(bg_folder, file_name)
+        raw_layer = get_image(file_path)
+        scaled_layer = pygame.transform.scale(raw_layer, (SCREEN_WIDTH, SCREEN_HEIGHT))
+        layers[file_name] = scaled_layer
+    
+    
     #-----------------------------------------------------------------------------------
 
 
-    a = 1
+    a = 0.5
     a_preset = [1, 2, 4, 9, 21]
     a_counter = 0
 
     I = 0
     theta = 0.05  # Radians, cunterclockwise as a unit-circle
     omega = 0
-    alpha = 0
+    target = 0
     stick = 0
     gust = 0 # new variable that is a random push of the air in some direction, directly affecting ang. accel. and used to demonstrate our Integral stabilisation factor
     pilot_mode = "user" # user or fly by wire or the pure computer
@@ -292,8 +354,8 @@ async def main():
         pygame.K_5:"comp", 
         pygame.K_KP5:"comp"}
 
-    ladder_time = 0
-    ladder = False
+    
+    current_gunsight_image = yellow_gunsight_image
     game_mode_list = ["freeflight", "ladder", "lead"]
     mode_cycler = cycle(game_mode_list)
     game_mode = next(mode_cycler)
@@ -303,6 +365,8 @@ async def main():
     just_crashed = False
     lead_angle = 0
     on_target = 0
+    a_ladder = 0
+    player_name = "hamza"#input("Name:")
     while running:
         ms = clock.tick(60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
         # We do not put the frame rate to be 240 because updating the screen 
@@ -313,7 +377,7 @@ async def main():
         # since smaller the DT the more accurate to real flight
 
 
-        player_name = "a"#input("Name:")
+        draw_background(screen, layers, run_time)
         
         #---------------------------------------------------------input:
         for event in pygame.event.get():
@@ -336,6 +400,7 @@ async def main():
                         if a_counter > len(a_preset)-1:
                             a_counter -= 1
                         a = a_preset[a_counter]
+                        
                         
                     elif event.key == pygame.K_DOWN:
                         a_counter -= 1
@@ -372,58 +437,60 @@ async def main():
 
         if game_state == "flying":           
             stick = read_stick(mouse_y(pygame.mouse.get_pos()))
-            
-            
-            
-            
-        elif game_state == "start":
-            pass
 
-
-        
 
         #------------------------------------------------update:
 
         
         if game_state == "flying":
-
+            I = I + (target-theta)*DT
             command = get_stick_command(command, make_target(stick, a))  # real fly by wire computers refresh between 40 and 80 times a second
             target = command
-            u = pilot_push(pilot_mode, stick, target, theta, omega, a, I, game_mode, lead_angle)
+            u = pilot_push(pilot_mode, target, theta, omega, a, game_mode, I, stick, lead_angle)
                 
-            if game_mode == "ladder":                                
-                a = 1 + int(run_time//5)
-                if a > 40:
-                    game_state = "crashed"
-                    just_crashed = True
+                
+            
+                
 
 
 
         steps_per_frame = max(1, round((1/DT)/(1000/ms)))  # At the desired frame rate, it mathces the 4 frames needed (240 / 60 = 4)  and at lower frame rates it increases the amount of repetitions ensuring that the game runs at the same rate even if the pc is slow (for example fps = 30 then the repetitions are 240 / 30 = 8, so it catches up and it moves as usual, just a little more jumpy and laggy)
         for step in range(steps_per_frame):
   
-            if game_state == "flying":
-                I = I + (target-theta)*DT # check where to put this, maybe outside and DT * 4?
+            if game_state == "flying":                
                 queue.append(u)
                 u_used = queue.pop(0)     
                 gust = 0.992 * gust + random.gauss(0, 0.05) # 0.992 chosen so it fades to HALF of the gust in about ln(0.5)/ln(0.992) = 86.30 steps which is about 86.3 * DT = 0.359 seconds. And random values will mostly be between 0.1 and -0.1 cuz of standard deviation being 0.05 cuz 95 rule is 2*0.05 = 0.1              
-                theta, omega = physics_step(theta, omega, a, gust, u_used) 
-                lead_angle = math.sin(run_time/4)
+                lead_angle = math.sin(run_time/4) * make_max_target(a)          
                 run_time += DT
 
+                if game_mode == "freeflight" or game_mode == "lead":
+                    theta, omega = physics_step(theta, omega, a, gust, u_used)
+                elif game_mode == "ladder":
+                    theta, omega = physics_step(theta, omega, a_ladder, gust, u_used)
+
                 if game_mode == "lead":
-                    if abs(theta-lead_angle) < math.radians(5):
+                    if abs(theta-lead_angle) < TARGET_ALIGNMENT_TOLERANCE:
                         on_target = on_target + DT
-                        
+                        current_gunsight_image = red_gunsight_image
+                    else:
+                        current_gunsight_image = yellow_gunsight_image
+                    if run_time >= 30:
+                        game_state = "crashed"
+                        just_crashed = True
 
-                
-                
-                
+                elif game_mode == "ladder":                                
+                    a_ladder = 1 + int(run_time//5)
+                    if a_ladder > 40:
+                        game_state = "crashed"
+                        just_crashed = True
 
-                
+
             elif game_state == "start": # initial game screen
-                u_used = (-1)*(2*a+6)*theta - 3*omega        
-                theta, omega = physics_step(theta, omega, a, 0, u_used) 
+                
+                gust = 0.992 * gust + random.gauss(0, 0.1) # a little higher than acutal flight so its not stationary on the start screen              
+                u_used = pilot_push("comp", 0, theta, omega, a, "freeflight")       
+                theta, omega = physics_step(theta, omega, a, gust, u_used) 
             
             if abs(theta) > CRASH_ANGLE and game_state == "flying": # Resets the plane when it is clear it will crash
                 game_state = "crashed"
@@ -436,17 +503,20 @@ async def main():
                 
 
         #-----------------------------------------------------------------draw:
-        draw_everything(screen, jet_image, theta, lead_angle, stick, game_mode, game_state)
+        draw_everything(screen, jet_image, lead_jet_image, current_gunsight_image, theta, lead_angle, stick, game_mode, game_state, run_time)
         
+        
+        #draw_a_jet(screen, jet_image, lead_angle, LEAD_JET_DISTANCE*math.cos(lead_angle), LEAD_JET_DISTANCE*math.sin(lead_angle), 0.1) LEAD_JET_DISTANCE*math.cos(theta), LEAD_JET_DISTANCE*math.sin(theta)
+        #---------------------------------------
 
         if just_crashed:
             just_crashed = False
             if game_mode == "ladder":
-                score = a-1
-                add_run_to_csv(player_name, game_mode, pilot_mode, lag_ms, a, score, "-")
+                score = a_ladder-1
+                add_run_to_csv(player_name, game_mode, pilot_mode, lag_ms, a, score)
                 
             elif game_mode == "lead":
-                score = on_target # ajdust this
+                score = round(100 * (on_target/30)) # ajdust this
                 write_out_difficulty_details()
                 CH_rating = input("How difficult was the tracking: ")
                 add_run_to_csv(player_name, game_mode, pilot_mode, lag_ms, a, score, CH_rating)
