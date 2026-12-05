@@ -137,10 +137,9 @@ def draw_text_with_shadow(text, font, text_col, x_center, y_center, screen):
     draw_text(text, font, (0,0,0), x_center+2, y_center+2, screen) # shadow
     draw_text(text, font, text_col, x_center, y_center, screen)
 
-def draw_transparent_rect(x_center, y_center, width, height, color_with_transparency, screen):
+def draw_transparent_rect(x_center, y_center, width, height, color_with_transparency, screen, radius=0):
     rectangle_surface = pygame.Surface((width, height), pygame.SRCALPHA) # ensure it can be transparent with SRCALPHA 
-    rectangle_surface.fill(color_with_transparency)
-
+    pygame.draw.rect(rectangle_surface, color_with_transparency, (0,0,width, height), border_radius=radius)
     rect = rectangle_surface.get_rect(center=(x_center,y_center)) # center the rect position
     screen.blit(rectangle_surface, (rect.x,rect.y))
 
@@ -160,12 +159,11 @@ def ask_ch_rating():
 
 
 def draw_start_screen(screen, game_mode, fonts):
-    rectangle_width = 520
-    rectangle_height = 170
-    draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, rectangle_width, rectangle_height, (0,0,0,150), screen)
-    draw_text("Fly-by-wire fighter jet stabilisation", fonts["title"], (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-rectangle_height//4, screen)
-    draw_text("Press SPACE to begin", fonts["title"], (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4, screen)
-    draw_text(f"Current game mode: {game_mode}", fonts["normal"], (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4+rectangle_height//4+rectangle_height//8, screen)
+    draw_transparent_rect(SCREEN_WIDTH//2, 220, 600, 160, (20, 30, 50, 165), screen, radius=14) # add this thingy parameter=value to other functions for readability
+    draw_text("Fly-by-wire fighter jet stabilisation", fonts["start_title"], (255, 255, 255), SCREEN_WIDTH//2, 175, screen)
+    draw_text(f"Mode: {game_mode}", fonts["end_message"], (255, 255, 255), SCREEN_WIDTH//2, 220, screen)
+    draw_text(f"press SPACE to begin", fonts["end_hint"], (220, 220, 220), SCREEN_WIDTH//2, 265, screen)
+
 
 def draw_flight_info(screen, game, fonts):
     if game["game_mode"] == "freeflight":    
@@ -188,9 +186,32 @@ def draw_flight_info(screen, game, fonts):
 
     
 
-def draw_crashed_screen(screen, fonts):
-    draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, 520, 170, (255,0,0,150), screen)
-    draw_text("LOST CONTROL, press SPACE to restart", fonts["normal"], (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-170//4, screen)
+def draw_end_screen(screen, fonts, end_details):
+    draw_transparent_rect(SCREEN_WIDTH//2, 215, 540, 160, end_details["color"], screen, radius=14)
+    draw_text(end_details["title"], fonts["end_title"], (255,255,255), SCREEN_WIDTH//2, 175, screen)
+    draw_text(end_details["message"], fonts["end_message"], (255,255,255), SCREEN_WIDTH//2, 220, screen)
+    draw_text("press SPACE to restart", fonts["end_hint"], (220,220,220), SCREEN_WIDTH//2, 265, screen)
+
+
+def get_end_details(game):
+    t = game["flight_time"]
+    crimson = (190, 40, 60, 175) # hehehehe fancy coloress
+    emerald = (25, 135, 85, 175)
+    if game["game_mode"] == "freeflight":
+        return {"title" : "LOST CONTROL", "message" : f"You surivived {t:.1f} s", "color" : crimson}
+    elif game["game_mode"] ==  "ladder":
+        return {"title" : "LOST CONTROL", "message" : f"You reached a = {game['a']:.1f}     ({t:.1f} s)", "color" : crimson} 
+    elif game["game_mode"] == "lead":
+        percent = round(100 * (game["time_on_target"] / 30))
+        if t >= 30:
+            return {"title" : "TIME'S UP!", "message" : f"On target: {percent}%", "color" : emerald}
+        else:
+            return {"title" : "LOST CONTROL", "message" : f"Surivived: {t:.1f} s | On target: {percent}%", "color" : crimson}
+
+
+
+
+
 def write_out_difficulty_details():
     print()
     print("1-3: Easy, no pilot compensation needed for desired aircraft performance")
@@ -252,15 +273,17 @@ def draw_everything(screen, game, images, fonts):
     draw_a_jet(screen, images["jet"], game["theta"], 0, 0, 0.17, game["game_time"])
     if game["game_state"] == "flying":            
         draw_stick_bar(screen, game["stick"])
+        draw_flight_info(screen, game, fonts)
     elif game["game_state"] == "start":
         draw_start_screen(screen, game["game_mode"], fonts)            
-    elif game["game_state"] == "crashed":
-        draw_crashed_screen(screen, fonts) 
-    draw_flight_info(screen, game, fonts)
+    elif game["game_state"] == "finished":
+        draw_end_screen(screen, fonts, get_end_details(game))
+    if game["parameters_locked"]:        
+        parameters_locked_pixel(screen, images["background_layers"]["01_sky.png"])
     pygame.display.flip()
 
 
-    
+ 
 
 
 
@@ -346,13 +369,18 @@ def save_run_if_finished(game, player_name):
         else:
             add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], game["a"], score, ask_ch_rating())
 
+def parameters_locked_pixel(screen, sky_image):
+    r, g, b, _ = sky_image.get_at((4,4))
+    locked_dot_color = (max(0, r - 25), max(0, g - 25), max(0, b - 25))
+    pygame.draw.rect(screen, locked_dot_color, (4, 4, 3, 3))
+
 async def main():
 
     pygame.init()
     screen = pygame.display.set_mode((SCREEN_WIDTH,SCREEN_HEIGHT))
-    # This is just resizing it in web since it was over the whole screen and really hard to play:
     
-    center_screen_in_web()   
+    
+    center_screen_in_web() # This is just resizing it in web since it was over the whole screen and really hard to play:
 
     clock = pygame.time.Clock()
 
@@ -378,7 +406,12 @@ async def main():
         "big" : pygame.font.SysFont("arial", 46, bold=True),
         "medium": pygame.font.SysFont("arial", 20, bold=True),
         "title" : pygame.font.SysFont("arial", 30),
-        "normal" : pygame.font.SysFont("arial", 20)
+        "normal" : pygame.font.SysFont("arial", 20),
+        "end_title" : pygame.font.SysFont("arial", 34, bold=True),
+        "end_message" : pygame.font.SysFont("arial", 22),
+        "end_hint" : pygame.font.SysFont("arial", 16, italic=True),
+        "start_title" : pygame.font.SysFont("arial", 26, bold=True),
+        
     }
     
 
@@ -413,7 +446,9 @@ async def main():
         "queue" : [],
         "a_counter" : 0,
         "pilot_mode" : "user",
-        "game_mode" : next(mode_cycler)
+        "game_mode" : next(mode_cycler),
+        "settings_locked" : False,
+        "parameters_locked" : False
 
     }
 
@@ -439,9 +474,15 @@ async def main():
     
     
         
-    running = True
-    player_name = "hamza"#input("Name:")
+    
 
+    if not IN_BROWSER:
+        player_name = input("Name:")
+    else:
+        player_name = "web_guest"
+    
+
+    running = True
     while running:
         
         ms = clock.tick(60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
@@ -461,49 +502,58 @@ async def main():
                 running = False
             
             if event.type == pygame.KEYDOWN: # Flight modes - unaided flight, fly-by-wire assisted(with a few variants) and pure computer fly-by-wire 
+                if event.key == pygame.K_l and event.mod & pygame.KMOD_CTRL and event.mod & pygame.KMOD_SHIFT:
+                    game["parameters_locked"] = True
+                elif event.key == pygame.K_u and event.mod & pygame.KMOD_CTRL and event.mod & pygame.KMOD_SHIFT:
+                    game["parameters_locked"] = False
                 
-                if game["game_state"] == "flying":
-                    if event.key in key_pressed_to_pilot_mode:
-                        game["pilot_mode"] = key_pressed_to_pilot_mode[event.key] 
-                        game["I"] = 0
-                        if game["game_mode"] == "ladder" or game["game_mode"] == "lead": # should I do this the other way around
-                            game["game_state"] = "start"
-                        elif game["game_mode"] == "freeflight":
-                            game["command"] = game["theta"]
-
-                    elif event.key == pygame.K_UP:   
-                        if game["game_mode"] != "ladder":                     
-                            game["a_counter"] += 1
-                            if game["a_counter"] > len(a_preset)-1:
-                                game["a_counter"] -= 1
-                            game["a"] = a_preset[game["a_counter"]]
-                        
-                        
-                    elif event.key == pygame.K_DOWN:
-                        if game["game_mode"] != "ladder":
-                            game["a_counter"] -= 1
-                            if game["a_counter"] < 0:
-                                game["a_counter"] += 1
-                            game["a"] = a_preset[game["a_counter"]]
-                    elif event.key == pygame.K_m:   
+                if not game["parameters_locked"]:
+                    if event.key == pygame.K_m:   
                         game["game_mode"] = next(mode_cycler)
                         game["game_state"] = "start"
                         game["a"] = a_preset[game["a_counter"]]
-                    elif event.key == pygame.K_r:
-                        game["game_state"] = "start"
-                        game["a"] = a_preset[game["a_counter"]]
-                    elif event.key == pygame.K_RIGHT:                        
-                        game["lag_ms"] += 50                        
-                        game["queue"] = get_increased_queue(game["lag_ms"], game["queue"])                        
-                    elif event.key == pygame.K_LEFT:                        
-                        game["lag_ms"] = max(0, game["lag_ms"] - 50)                        
-                        game["queue"] = get_decreased_queue(game["lag_ms"], game["queue"])
+                    if game["game_state"] == "flying":                    
+                        if event.key in key_pressed_to_pilot_mode:
+                            game["pilot_mode"] = key_pressed_to_pilot_mode[event.key] 
+                            game["I"] = 0
+                            if game["game_mode"] == "ladder" or game["game_mode"] == "lead": # should I do this the other way around
+                                game["game_state"] = "start"
+                            elif game["game_mode"] == "freeflight":
+                                game["command"] = game["theta"]
+
+                        elif event.key == pygame.K_UP:   
+                            if game["game_mode"] != "ladder":                     
+                                game["a_counter"] += 1
+                                if game["a_counter"] > len(a_preset)-1:
+                                    game["a_counter"] -= 1
+                                game["a"] = a_preset[game["a_counter"]]
+                            
+                            
+                        elif event.key == pygame.K_DOWN:
+                            if game["game_mode"] != "ladder":
+                                game["a_counter"] -= 1
+                                if game["a_counter"] < 0:
+                                    game["a_counter"] += 1
+                                game["a"] = a_preset[game["a_counter"]]
+                        elif event.key == pygame.K_r:
+                            game["game_state"] = "start"
+                            game["a"] = a_preset[game["a_counter"]]
+                        elif event.key == pygame.K_RIGHT:                        
+                            game["lag_ms"] += 50                        
+                            game["queue"] = get_increased_queue(game["lag_ms"], game["queue"])                        
+                        elif event.key == pygame.K_LEFT:                        
+                            game["lag_ms"] = max(0, game["lag_ms"] - 50)                        
+                            game["queue"] = get_decreased_queue(game["lag_ms"], game["queue"])
+                    
                         
                         
 
-                elif game["game_state"] == "start" or game["game_state"] == "crashed":                        
+                if game["game_state"] == "start" or game["game_state"] == "finished":                        
                     if event.key == pygame.K_SPACE:
-                        game["game_state"] = "flying"
+                        if game["game_state"] == "finished":
+                            game["game_state"] = "start"
+                        else:
+                            game["game_state"] = "flying"
                         reset_run(game)
                         if game["game_mode"] == "ladder":
                             game["a"] = 1
@@ -537,9 +587,11 @@ async def main():
             
                 
 
-
-
-        steps_per_frame = max(1, round((1/DT)/(1000/ms)))  # At the desired frame rate, it mathces the 4 frames needed (240 / 60 = 4)  and at lower frame rates it increases the amount of repetitions ensuring that the game runs at the same rate even if the pc is slow (for example fps = 30 then the repetitions are 240 / 30 = 8, so it catches up and it moves as usual, just a little more jumpy and laggy)
+        
+        # Capped at 24 so a frozen screen doesnt simulate many second of flight in 1 single frame
+        # which happens because ms becomes huge
+        # and only computers running below 10fps wont show real time physics (and below 10 fps the game is unplayable anyway)
+        steps_per_frame = max(1, min(round(ms / 1000 / DT), 24))  # (1/DT)/(1000/ms) At the desired frame rate, it mathces the 4 frames needed (240 / 60 = 4)  and at lower frame rates it increases the amount of repetitions ensuring that the game runs at the same rate even if the pc is slow (for example fps = 30 then the repetitions are 240 / 30 = 8, so it catches up and it moves as usual, just a little more jumpy and laggy). 
         for step in range(steps_per_frame):
             game["game_time"] += DT
             if game["game_state"] == "flying":                
@@ -561,13 +613,13 @@ async def main():
                     else:
                         game["on_target"] = False
                     if game["flight_time"] >= 30:
-                        game["game_state"] = "crashed"
+                        game["game_state"] = "finished"
                         game["just_crashed"] = True
 
                 elif game["game_mode"] == "ladder":                                
                     game["a"] = 1 + game["flight_time"]/5
                     if game["a"] > 40:
-                        game["game_state"] = "crashed"
+                        game["game_state"] = "finished"
                         game["just_crashed"] = True
                 game["flight_time"] += DT
 
@@ -579,7 +631,7 @@ async def main():
                 game["theta"], game["omega"] = physics_step(game["theta"], game["omega"], game["a"], game["gust"], u_used) 
             
             if abs(game["theta"]) > CRASH_ANGLE and game["game_state"] == "flying": # Resets the plane when it is clear it will crash
-                game["game_state"] = "crashed"
+                game["game_state"] = "finished"
                 game["just_crashed"] = True
                 
                 
@@ -596,7 +648,7 @@ async def main():
         #---------------------------------------
         save_run_if_finished(game, player_name)
         #--------------------------------------
-        
+
         await asyncio.sleep(0) # line used for asyncio for some reason
     pygame.quit()
 
