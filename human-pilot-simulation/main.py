@@ -144,18 +144,20 @@ def draw_transparent_rect(x_center, y_center, width, height, color_with_transpar
     rect = rectangle_surface.get_rect(center=(x_center,y_center)) # center the rect position
     screen.blit(rectangle_surface, (rect.x,rect.y))
 
-def add_run_to_csv(player_name, game_mode, pilot_mode, lag, a, score, CH_rating="-"): # Adding this so I can create a mini research
-    if IN_BROWSER:
-        return
-    else:
-        csv_path = os.path.join(current_folder, "player_runs.csv")
-        row = [player_name, game_mode, pilot_mode, lag, a, score, CH_rating] # Cooper-Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
-        file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
-        with open(csv_path, "a", newline="") as csv_file:        
-            writer = csv.writer(csv_file)        
-            if file_is_empty:
-                writer.writerow(["Player name", "Game mode", "Pilot mode", "Lag (ms)", "Instability coefficient(a)", "Score", "CH_rating"])
-            writer.writerow(row)
+def add_run_to_csv(player_name, game_mode, pilot_mode, lag, a, score, CH_rating="-"): # Adding this so I can create a mini research    
+    csv_path = os.path.join(current_folder, "player_runs.csv")
+    row = [player_name, game_mode, pilot_mode, lag, a, score, CH_rating] # Cooper-Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
+    file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
+    with open(csv_path, "a", newline="") as csv_file:        
+        writer = csv.writer(csv_file)        
+        if file_is_empty:
+            writer.writerow(["Player name", "Game mode", "Pilot mode", "Lag (ms)", "Instability coefficient(a)", "Score", "CH_rating"])
+        writer.writerow(row)
+
+def ask_ch_rating():
+    write_out_difficulty_details()
+    return input("How difficult was the tracking: ")
+
 
 def draw_start_screen(screen, game_mode, fonts):
     rectangle_width = 520
@@ -327,6 +329,23 @@ def reset_run(game): # no returning needed since it alters the game dict directl
     game["time_on_target"] = 0
     game["on_target"] = False
 
+def save_run_if_finished(game, player_name):
+    if not game["just_crashed"]:
+        return
+    game["just_crashed"] = False
+    if IN_BROWSER:
+        return
+    if game["game_mode"] == "ladder":
+        score = game["a"]-1
+        add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], game["a"], score)
+        
+    elif game["game_mode"] == "lead":
+        score = round(100 * (game["time_on_target"]/30)) # ajdust this
+        if game["pilot_mode"] == "comp":
+            add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], game["a"], score)
+        else:
+            add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], game["a"], score, ask_ch_rating())
+
 async def main():
 
     pygame.init()
@@ -461,10 +480,11 @@ async def main():
                         
                         
                     elif event.key == pygame.K_DOWN:
-                        game["a_counter"] -= 1
-                        if game["a_counter"] < 0:
-                            game["a_counter"] += 1
-                        game["a"] = a_preset[game["a_counter"]]
+                        if game["game_mode"] != "ladder":
+                            game["a_counter"] -= 1
+                            if game["a_counter"] < 0:
+                                game["a_counter"] += 1
+                            game["a"] = a_preset[game["a_counter"]]
                     elif event.key == pygame.K_m:   
                         game["game_mode"] = next(mode_cycler)
                         game["game_state"] = "start"
@@ -574,23 +594,9 @@ async def main():
         
         
         #---------------------------------------
-
-        if game["just_crashed"]:
-            game["just_crashed"] = False
-            if game["game_mode"] == "ladder":
-                score = game["a"]-1
-                add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], game["a"], score)
-                
-            elif game["game_mode"] == "lead":
-                score = round(100 * (game["time_on_target"]/30)) # ajdust this
-                if game["pilot_mode"] == "comp":
-                    add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], game["a"], score)
-                else:
-                    write_out_difficulty_details()
-                    CH_rating = input("How difficult was the tracking: ")
-                    add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], game["a"], score, CH_rating)
-                
-
+        save_run_if_finished(game, player_name)
+        #--------------------------------------
+        
         await asyncio.sleep(0) # line used for asyncio for some reason
     pygame.quit()
 
