@@ -32,7 +32,19 @@ DT = 1/240 # 1 / ((60 frames per second) * (4 repetitions per frame cuz otherwis
 U = 3 
 IN_BROWSER = sys.platform == "emscripten"
 
-LAYER_SPEEDS = {} # add layer speeds for the parallax
+
+LAYER_SPEEDS = {
+    "01_sky.png" : 0,
+    "02_sun.png" : 0,
+    "03_clouds_high.png" : 7.5,
+    "04_mountains_far.png" : 18,
+    "05_clouds_mid.png" : 30,
+    "06_mountains_near.png" : 45,
+    "07a_hills_back.png" : 75,
+    "07b_hills_middle.png" : 108,
+    "07c_hills_front.png" : 150,
+    "08_clouds_front.png" : 37.5
+}
 
 
 current_folder = os.path.dirname(os.path.abspath(__file__))
@@ -46,8 +58,7 @@ def read_stick(mouse_y):
     return stick
 def draw_stick_bar(screen, stick):
     capped_stick_bar = SCREEN_HEIGHT//2-stick*(MAX_STICK_TRAVEL_PX) # derived formula from the for 'stick', taking in the capped values of the stick to cap those controls, since the rectangles need the TOP/BOTTTOM position of the rectangle 
-    #pygame.draw.rect(screen, "white", (50,SCREEN_HEIGHT//2-(SCREEN_HEIGHT*0.4),34,SCREEN_HEIGHT*0.5 - (SCREEN_HEIGHT//2-(SCREEN_HEIGHT*0.4))))
-    #pygame.draw.rect(screen, "white", (50,SCREEN_HEIGHT*0.5,34,-(SCREEN_HEIGHT*0.5-(SCREEN_HEIGHT//2+(SCREEN_HEIGHT*0.4)))))
+    
 
     # CLEAN UP THIS PART KASNIJE
 
@@ -83,12 +94,6 @@ def make_target(stick, a): # CLEAN UPPP
 def make_max_target(a): 
     return min(0.75, 0.5 * U / a)
 
-def mouse_y(mouse_pos):
-    return pygame.mouse.get_pos()[1]
-
-def mouse_x(mouse_pos):
-    return pygame.mouse.get_pos()[0]
-
 def pilot_push(pilot_mode, target, theta, omega, a, game_mode, I=0, stick=0, lead_angle=0):
     if pilot_mode == "user":                       
         u = 3*stick
@@ -117,13 +122,8 @@ def physics_step(theta, omega, a, gust, u_used):
     theta = theta + omega * DT  # current angle influenced by the sum of all previous speeds
     return theta, omega
 
-def new_run(lag_ms):
-    # theta, omega, gust, I, queue, command, flight_time, lead_angle, time_on_target
-    return 0.05, 0, 0, 0, [0]*get_queue_length(lag_ms), 0, 0, 0, 0 # SECONDS / DT => seconds to number of steps  ->    200 / 1000 / time per one of the 4 steps = 48 meaning 200ms is equivalent of 48 steps in our game
-
 def get_image(image_file_name):
     # Load the jet image from the same folder as the script so its accessed no matter from which place the python runs from
-    #current_folder = os.path.dirname(__file__)
     image_path = os.path.join(current_folder, image_file_name)
     image = pygame.image.load(image_path).convert_alpha()
     return image
@@ -132,6 +132,11 @@ def draw_text(text, font, text_col, x_center, y_center, screen):
     img = font.render(text, True, text_col) #convert it into an image, images are surfaces, they are like unsticked stickers so they cant be assinged a position, and rect's are like borders you place before placing that sticker
     rect = img.get_rect(center=(x_center,y_center)) # set the center to be our deisred values. The values for rect.x and rect.y shift with it, so they are the top-left position values with our desired center, so its all good 
     screen.blit(img, (rect.x,rect.y)) # position the image, using the top-left point with our center placed correctly
+
+def draw_text_with_shadow(text, font, text_col, x_center, y_center, screen):
+    draw_text(text, font, (0,0,0), x_center+2, y_center+2, screen) # shadow
+    draw_text(text, font, text_col, x_center, y_center, screen)
+
 def draw_transparent_rect(x_center, y_center, width, height, color_with_transparency, screen):
     rectangle_surface = pygame.Surface((width, height), pygame.SRCALPHA) # ensure it can be transparent with SRCALPHA 
     rectangle_surface.fill(color_with_transparency)
@@ -144,7 +149,7 @@ def add_run_to_csv(player_name, game_mode, pilot_mode, lag, a, score, CH_rating=
         return
     else:
         csv_path = os.path.join(current_folder, "player_runs.csv")
-        row = [player_name, game_mode, pilot_mode, lag, a, score, CH_rating] # Cooper–Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
+        row = [player_name, game_mode, pilot_mode, lag, a, score, CH_rating] # Cooper-Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
         file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
         with open(csv_path, "a", newline="") as csv_file:        
             writer = csv.writer(csv_file)        
@@ -152,51 +157,38 @@ def add_run_to_csv(player_name, game_mode, pilot_mode, lag, a, score, CH_rating=
                 writer.writerow(["Player name", "Game mode", "Pilot mode", "Lag (ms)", "Instability coefficient(a)", "Score", "CH_rating"])
             writer.writerow(row)
 
-def draw_start_screen(screen, game_mode):
+def draw_start_screen(screen, game_mode, fonts):
     rectangle_width = 520
     rectangle_height = 170
     draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, rectangle_width, rectangle_height, (0,0,0,150), screen)
-    title_font = pygame.font.SysFont("Arial", 30)
-    small_font = pygame.font.SysFont("Arial", 20)
-    draw_text("Fly-by-wire fighter jet stabilisation", title_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-rectangle_height//4, screen)
-    draw_text("Press SPACE to begin", title_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4, screen)
-    draw_text(f"Current game mode: {game_mode}", small_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4+rectangle_height//4+rectangle_height//8, screen)
+    draw_text("Fly-by-wire fighter jet stabilisation", fonts["title"], (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-rectangle_height//4, screen)
+    draw_text("Press SPACE to begin", fonts["title"], (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4, screen)
+    draw_text(f"Current game mode: {game_mode}", fonts["normal"], (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4+rectangle_height//4+rectangle_height//8, screen)
 
-def draw_flight_info(screen, flight_time, game_mode, pilot_mode, a, lag_ms, on_target, time_on_target, fonts):
-    font1, font2, font3 = fonts["small"], fonts["big"], fonts["medium"]
-    
-    if game_mode == "freeflight":    
-        draw_text(f"Game mode: {game_mode}  |  Pilot mode: {pilot_mode}  |  a = {a:.1f}  |  {lag_ms} ms lag", font1, (0,0,0), SCREEN_WIDTH//2+2, 25, screen) #shadow
-        draw_text(f"Game mode: {game_mode}  |  Pilot mode: {pilot_mode}  |  a = {a:.1f}  |  {lag_ms} ms lag", font1, (255,255,255), SCREEN_WIDTH//2, 23, screen) 
-        draw_text(f"{flight_time:.1f} s", font2, (0,0,0), SCREEN_WIDTH//2+2, 62, screen) # shadow
-        draw_text(f"{flight_time:.1f} s", font2, (255,255,255), SCREEN_WIDTH//2, 60, screen)
-    elif game_mode == "ladder":
-        draw_text(f"Game mode: {game_mode}  |  Pilot mode: {pilot_mode}  |  {lag_ms} ms lag", font1, (0,0,0), SCREEN_WIDTH//2+2, 25, screen) #shadow
-        draw_text(f"Game mode: {game_mode}  |  Pilot mode: {pilot_mode}  |  {lag_ms} ms lag", font1, (255,255,255), SCREEN_WIDTH//2, 23, screen) 
-        draw_text(f"a = {a:.1f}", font2, (0,0,0), SCREEN_WIDTH//2+2, 62, screen) # shadow
-        draw_text(f"a = {a:.1f}", font2, (255,255,255), SCREEN_WIDTH//2, 60, screen)
-        draw_text(f"time: {flight_time:.1f} s", font3, (0,0,0), SCREEN_WIDTH//2+2, 106, screen) # shadow
-        draw_text(f"time: {flight_time:.1f} s", font3, (255,230,240), SCREEN_WIDTH//2, 104, screen)
-    elif game_mode == "lead":
-        draw_text(f"Game mode: {game_mode}  |  Pilot mode: {pilot_mode}  |  a = {a:.1f}  |  {lag_ms} ms lag", font1, (0,0,0), SCREEN_WIDTH//2+2, 25, screen) #shadow
-        draw_text(f"Game mode: {game_mode}  |  Pilot mode: {pilot_mode}  |  a = {a:.1f}  |  {lag_ms} ms lag", font1, (255,255,255), SCREEN_WIDTH//2, 23, screen) 
-        draw_text(f"{(abs(30-flight_time)):.1f} s", font2, (0,0,0), SCREEN_WIDTH//2+2, 62, screen) # shadow
-        draw_text(f"{(abs(30-flight_time)):.1f} s", font2, (255,255,255), SCREEN_WIDTH//2, 60, screen)
-        if on_target:
-            draw_text(f"on target: {round(100*time_on_target/flight_time)}%", font3, (0,0,0), SCREEN_WIDTH//2+2, 106, screen) # shadow
-            draw_text(f"on target: {round(100*time_on_target/flight_time)}%", font3, (255,205,90), SCREEN_WIDTH//2, 104, screen)
+def draw_flight_info(screen, game, fonts):
+    if game["game_mode"] == "freeflight":    
+        draw_text_with_shadow(f"Game mode: {game['game_mode']}  |  Pilot mode: {game['pilot_mode']}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, 23, screen) 
+        draw_text_with_shadow(f"{game['flight_time']:.1f} s", fonts["big"], (255,255,255), SCREEN_WIDTH//2, 60, screen)
+    elif game["game_mode"] == "ladder":
+        draw_text_with_shadow(f"Game mode: {game['game_mode']}  |  Pilot mode: {game['pilot_mode']}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, 23, screen) 
+        draw_text_with_shadow(f"a = {game['a']:.1f}", fonts["big"], (255,255,255), SCREEN_WIDTH//2, 60, screen)
+        draw_text_with_shadow(f"time: {game['flight_time']:.1f} s", fonts["medium"], (255,230,240), SCREEN_WIDTH//2, 104, screen)
+    elif game["game_mode"] == "lead":
+        draw_text_with_shadow(f"Game mode: {game['game_mode']}  |  Pilot mode: {game['pilot_mode']}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, 23, screen) 
+        draw_text_with_shadow(f"{(abs(30-game['flight_time'])):.1f} s", fonts["big"], (255,255,255), SCREEN_WIDTH//2, 60, screen)
+        percent = round(100*game["time_on_target"]/game["flight_time"]) if game["flight_time"] != 0 else 0
+        if game["on_target"]:
+            draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,205,90), SCREEN_WIDTH//2, 104, screen)
         else:
-            draw_text(f"on target: {round(100*time_on_target/flight_time)}%", font3, (0,0,0), SCREEN_WIDTH//2+2, 106, screen) # shadow
-            draw_text(f"on target: {round(100*time_on_target/flight_time)}%", font3, (255,230,240), SCREEN_WIDTH//2, 104, screen)
+            draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,230,240), SCREEN_WIDTH//2, 104, screen)
 
 
 
     
 
-def draw_crashed_screen(screen):
+def draw_crashed_screen(screen, fonts):
     draw_transparent_rect(SCREEN_WIDTH//2, SCREEN_HEIGHT//4, 520, 170, (255,0,0,150), screen)
-    text_font = pygame.font.SysFont("Arial", 20)
-    draw_text("LOST CONTROL, press SPACE to restart", text_font, (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-170//4, screen)
+    draw_text("LOST CONTROL, press SPACE to restart", fonts["normal"], (255,255,255), SCREEN_WIDTH//2, SCREEN_HEIGHT//4-170//4, screen)
 def write_out_difficulty_details():
     print()
     print("1-3: Easy, no pilot compensation needed for desired aircraft performance")
@@ -248,17 +240,22 @@ def draw_everything(screen, game, images, fonts):
     
     
     if game["game_mode"] == "lead":
+        if game["on_target"]:
+            gunsight = images["red_gunsight"]
+        else:
+            gunsight = images["yellow_gunsight"]
         draw_a_jet(screen, images["lead_jet"], game["lead_angle"], LEAD_JET_DISTANCE*math.cos(game["lead_angle"]), LEAD_JET_DISTANCE*math.sin(game["lead_angle"]), 0.35)
-        draw_gunsight(screen, images["current_gunsight"], game["theta"], LEAD_JET_DISTANCE*math.cos(game["theta"]), LEAD_JET_DISTANCE*math.sin(game["theta"]))
+        draw_gunsight(screen, gunsight, game["theta"], LEAD_JET_DISTANCE*math.cos(game["theta"]), LEAD_JET_DISTANCE*math.sin(game["theta"]))
     # draw_transparent_rect(SCREEN_WIDTH//2, round(SCREEN_HEIGHT*(0.75)), SCREEN_WIDTH, SCREEN_HEIGHT*0.25, (137, 81, 41, 255), screen)       gotta add ground
     draw_a_jet(screen, images["jet"], game["theta"], 0, 0, 0.17, game["game_time"])
     if game["game_state"] == "flying":            
         draw_stick_bar(screen, game["stick"])
     elif game["game_state"] == "start":
-        draw_start_screen(screen, game["game_mode"])            
+        draw_start_screen(screen, game["game_mode"], fonts)            
     elif game["game_state"] == "crashed":
-        draw_crashed_screen(screen) 
-    draw_flight_info(screen, game["flight_time"], game["game_mode"], game["pilot_mode"], game["a"], game["lag_ms"], game["on_target"], game["time_on_target"], fonts)   
+        draw_crashed_screen(screen, fonts) 
+    draw_flight_info(screen, game, fonts)
+    pygame.display.flip()
 
 
     
@@ -289,12 +286,12 @@ def get_increased_queue(lag_ms, queue):
     return queue
 
 def get_queue_length(lag_ms):
-    return round(lag_ms / 1000 / DT)
+    return round(lag_ms / 1000 / DT) # # SECONDS / DT => seconds to number of steps  ->    200 / 1000 / time per one of the 4 steps = 48 meaning 200ms is equivalent of 48 steps in our game
 
 def get_background_layers():
     background_layers = {}
     bg_folder = os.path.join(current_folder, "backgrounds") 
-    for file_name in os.listdir(bg_folder):
+    for file_name in sorted(os.listdir(bg_folder)): # sorted because os.listdir has no fixed order for some operatin systems, and they must be drawn back to front (01_, 02_, ....)
         file_path = os.path.join(bg_folder, file_name)
         raw_layer = get_image(file_path)
         scaled_layer = pygame.transform.scale(raw_layer, (SCREEN_WIDTH, SCREEN_HEIGHT))
@@ -303,35 +300,11 @@ def get_background_layers():
 
 def draw_background(screen, background_layers, game_time): # Suprisingly easy to implement paralax scrolling with some images made in layers.. AI helped me with those constants for speed
     for file_name, layer in background_layers.items():
-        
-        if file_name == "01_sky.png" or file_name == "02_sun.png":
-            screen.blit(layer, (0,0))
-        elif file_name == "03_clouds_high.png":
-            screen.blit(layer, (-(7.5*game_time)%SCREEN_WIDTH,0))
-            screen.blit(layer, (-(7.5*game_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
-        elif file_name == "04_mountains_far.png":
-            screen.blit(layer, (-(18*game_time)%SCREEN_WIDTH,0))
-            screen.blit(layer, (-(18*game_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
-        elif file_name == "05_clouds_mid.png":
-            screen.blit(layer, (-(30*game_time)%SCREEN_WIDTH,0))
-            screen.blit(layer, (-(30*game_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
-        elif file_name == "06_mountains_near.png":
-            screen.blit(layer, (-(45*game_time)%SCREEN_WIDTH,0))
-            screen.blit(layer, (-(45*game_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
-        elif file_name == "07a_hills_back.png":
-            screen.blit(layer, (-(75*game_time)%SCREEN_WIDTH,0))
-            screen.blit(layer, (-(75*game_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
-        elif file_name == "07b_hills_middle.png":
-            screen.blit(layer, (-(108*game_time)%SCREEN_WIDTH,0))
-            screen.blit(layer, (-(108*game_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
-        elif file_name == "07c_hills_front.png":
-            screen.blit(layer, (-(150*game_time)%SCREEN_WIDTH,0))
-            screen.blit(layer, (-(150*game_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
-        elif file_name == "08_clouds_front.png":
-            screen.blit(layer, (-(37.5*game_time)%SCREEN_WIDTH,0))
-            screen.blit(layer, (-(37.5*game_time)%SCREEN_WIDTH - SCREEN_WIDTH,0))
-        #screen.blit(layer, ((7.5*game_time)%SCREEN_WIDTH,0))
-            #screen.blit(layer, (x - SCREEN_WIDTH,0))
+        if file_name in LAYER_SPEEDS:
+            x = -(LAYER_SPEEDS[file_name]*game_time)%SCREEN_WIDTH
+            screen.blit(layer, (x, 0))
+            screen.blit(layer, (x - SCREEN_WIDTH,0))
+       
 
 def calculate_phases(seed):
     random_number_maker = random.Random(seed) # Ensures every random run is the same. basically just put this random.Random(seed) with literally any number and then just take a unirofmly random number random_number_maker.uniform(0,2*pi) and it always gives the same random numbers for every player run. its like seeds in minecraft xD
@@ -340,6 +313,19 @@ def calculate_lead_angle(phases, flight_time, a):
     return 0.9*make_max_target(a)*(0.5668*math.sin(0.4189*flight_time + phases[0]) + 0.2519*math.sin(0.6283*flight_time + phases[1]) + 0.0907*math.sin(1.0472*flight_time + phases[2]) + 0.0463*math.sin(1.4661*flight_time + phases[3]) + 0.0187*math.sin(2.3038*flight_time + phases[4]) + 0.0134*math.sin(2.7227*flight_time + phases[5]) + 0.0078*math.sin(3.5605*flight_time + phases[6]) + 0.0043*math.sin(4.8171*flight_time + phases[7]) )
 
 
+
+
+def reset_run(game): # no returning needed since it alters the game dict directly
+    game["theta"] = 0.05
+    game["omega"] = 0
+    game["gust"] = 0
+    game["I"] = 0
+    game["queue"] = [0]*get_queue_length(game["lag_ms"]) 
+    game["command"] = 0
+    game["flight_time"] = 0
+    game["lead_angle"] = 0
+    game["time_on_target"] = 0
+    game["on_target"] = False
 
 async def main():
 
@@ -361,18 +347,19 @@ async def main():
         "yellow_gunsight" : get_image("gunsight_yellow.png"),
         "red_gunsight" : get_image("gunsight_red.png"),
         "lead_jet" : get_image("jet2.png"),
-        "background_layers" : get_background_layers(),
-        "current_gunsight" : get_image("gunsight_yellow.png")
+        "background_layers" : get_background_layers()
     }
     
-    current_gunsight_image = images["yellow_gunsight"]
+    
     
     
     #-----------------------------------------------------------------------------------
     fonts = {
         "small": pygame.font.SysFont("arial", 18, bold=True),
         "big" : pygame.font.SysFont("arial", 46, bold=True),
-        "medium": pygame.font.SysFont("arial", 20, bold=True)
+        "medium": pygame.font.SysFont("arial", 20, bold=True),
+        "title" : pygame.font.SysFont("arial", 30),
+        "normal" : pygame.font.SysFont("arial", 20)
     }
     
 
@@ -410,6 +397,8 @@ async def main():
         "game_mode" : next(mode_cycler)
 
     }
+
+
     
     phases = calculate_phases(20.06)
     
@@ -457,7 +446,7 @@ async def main():
                 if game["game_state"] == "flying":
                     if event.key in key_pressed_to_pilot_mode:
                         game["pilot_mode"] = key_pressed_to_pilot_mode[event.key] 
-                        I = 0
+                        game["I"] = 0
                         if game["game_mode"] == "ladder" or game["game_mode"] == "lead": # should I do this the other way around
                             game["game_state"] = "start"
                         elif game["game_mode"] == "freeflight":
@@ -495,7 +484,7 @@ async def main():
                 elif game["game_state"] == "start" or game["game_state"] == "crashed":                        
                     if event.key == pygame.K_SPACE:
                         game["game_state"] = "flying"
-                        game["theta"], game["omega"], game["gust"], game["I"], game["queue"], game["command"], game["flight_time"], game["lead_angle"], game["time_on_target"] = new_run(game["lag_ms"])
+                        reset_run(game)
                         if game["game_mode"] == "ladder":
                             game["a"] = 1
                         
@@ -511,7 +500,7 @@ async def main():
         
 
         if game["game_state"] == "flying":           
-            game["stick"] = read_stick(mouse_y(pygame.mouse.get_pos()))
+            game["stick"] = read_stick(pygame.mouse.get_pos()[1])
 
 
         #------------------------------------------------update:
@@ -543,18 +532,13 @@ async def main():
                 
 
                 if game["game_mode"] == "lead":
-                    #lead_gust = max(-1,min(1, 0.998845 * lead_gust + random.gauss(0, 0.024025))) # fading in about 2.5 seconds to half.. ADD FORMULA AND UNDERSTAND THIS, REMEMBER AS LEVEL STATISTICSSS
-                    #lead_command = get_stick_command(lead_command, lead_gust * make_max_target(a), 0.2) # 240 * (x / 240) = 0.2 rad per second so x = 0.2..(240 cuz its INSIDE of the for loop) I want it much slower than 1 rad per second so 0.2 is a choice 
-                    #lead_angle = lead_command
                     game["lead_angle"] = calculate_lead_angle(phases, game["flight_time"], game["a"])
                     
                     
                     if abs(game["theta"]-game["lead_angle"]) < TARGET_ALIGNMENT_TOLERANCE:
                         game["time_on_target"] = game["time_on_target"] + DT
-                        images["current_gunsight"] = images["red_gunsight"]
                         game["on_target"] = True
                     else:
-                        images["current_gunsight"] = images["yellow_gunsight"]
                         game["on_target"] = False
                     if game["flight_time"] >= 30:
                         game["game_state"] = "crashed"
@@ -581,18 +565,14 @@ async def main():
                 
                 
 
-        if game["game_mode"] == "lead":
-            if game["on_target"] == True:
-                game["current_gunight"] = images["red_gunsight"]
-            else:
-                game["current_gunight"] = images["yellow_gunsight"]
+        
                 
 
         #-----------------------------------------------------------------draw:
         draw_everything(screen, game, images, fonts)
         
-        pygame.display.flip()
-        #draw_a_jet(screen, jet_image, lead_angle, LEAD_JET_DISTANCE*math.cos(lead_angle), LEAD_JET_DISTANCE*math.sin(lead_angle), 0.1) LEAD_JET_DISTANCE*math.cos(theta), LEAD_JET_DISTANCE*math.sin(theta)
+        
+        
         #---------------------------------------
 
         if game["just_crashed"]:
