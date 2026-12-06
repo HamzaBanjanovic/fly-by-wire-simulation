@@ -9,11 +9,17 @@ from itertools import cycle # for the mode iterations
 import pygame
 
 #--------------------------------------------------------------------
+IN_BROWSER = sys.platform == "emscripten"
 
-SCREEN_WIDTH = 1200
-SCREEN_HEIGHT = 675
+BROWSER_WIDTH = 1024
+SCREEN_WIDTH = BROWSER_WIDTH if IN_BROWSER else 1200
+SCREEN_HEIGHT = SCREEN_WIDTH * 9 // 16
+SCALE = SCREEN_WIDTH / 1200
 
+def scaled(number):
+    return round(number * SCALE)
 
+SHOW_FPS = True
 
 #Where the jet's center of mass sits in the image, as a fraction of the
 #image's width and height, measured from the top-left corner. Those numbers
@@ -31,7 +37,7 @@ TARGET_ALIGNMENT_TOLERANCE = math.radians(5) #degrees
 
 DT = 1/240 # 1 / ((60 frames per second) * (4 repetitions per frame cuz otherwise its too slow)) -> frame and frame cancel and 1/s becomes s so 1/240s   TIME PER ONE OF THE 4 STEPS
 U = 3 
-IN_BROWSER = sys.platform == "emscripten"
+
 
 BACKGROUND_REDRAW_EVERY = 3 if IN_BROWSER else 1
 
@@ -82,8 +88,8 @@ current_folder = os.path.dirname(os.path.abspath(__file__))
 
 ROTATION_CACHE = {}
 
-FAR_LAYERS = ["01_sky.png", "02_sun.png", "03_clouds_high.png", "04_mountains_far.png"]
-NEAR_LAYERS = ["05_clouds_mid.png", "06_mountains_near.png", "07a_hills_back.png", "07b_hills_middle.png", "07c_hills_front.png", "08_clouds_front.png"]
+FAR_LAYERS = ["01_sky.png", "02_sun.png", "03_clouds_high.png"]
+NEAR_LAYERS = ["04_mountains_far.png", "05_clouds_mid.png", "06_mountains_near.png", "07a_hills_back.png", "07b_hills_middle.png", "07c_hills_front.png", "08_clouds_front.png"]
 
 #-----------------------------------
 
@@ -98,11 +104,11 @@ def draw_stick_bar(screen, stick):
 
     # CLEAN UP THIS PART KASNIJE
 
-    pygame.draw.rect(screen, (45, 55, 70), (50,SCREEN_HEIGHT//2-(MAX_STICK_TRAVEL_PX),34,-2*(SCREEN_HEIGHT*0.5-(SCREEN_HEIGHT//2+(MAX_STICK_TRAVEL_PX)))))
+    pygame.draw.rect(screen, (45, 55, 70), (scaled(50),SCREEN_HEIGHT//2-(MAX_STICK_TRAVEL_PX),scaled(34),-2*(SCREEN_HEIGHT*0.5-(SCREEN_HEIGHT//2+(MAX_STICK_TRAVEL_PX)))))
     if stick > 0: # Draw rectangles that are used for visualising the pilots push         
-        pygame.draw.rect(screen, (210, 185, 140), (50,capped_stick_bar,34,SCREEN_HEIGHT*0.5 - capped_stick_bar))
+        pygame.draw.rect(screen, (210, 185, 140), (scaled(50),capped_stick_bar,scaled(34),SCREEN_HEIGHT*0.5 - capped_stick_bar))
     else:        
-        pygame.draw.rect(screen, (210, 185, 140), (50,SCREEN_HEIGHT*0.5,34,-(SCREEN_HEIGHT*0.5-capped_stick_bar)))
+        pygame.draw.rect(screen, (210, 185, 140), (scaled(50),SCREEN_HEIGHT*0.5,scaled(34),-(SCREEN_HEIGHT*0.5-capped_stick_bar)))
 
 def get_stick_command(last_command, target, step_size=4):   #you cannot tepeort stick from 0 to 0.75 instantly
     command = last_command
@@ -177,7 +183,7 @@ def draw_text(text, font, text_col, x_center, y_center, screen):
     screen.blit(img, (rect.x,rect.y)) # position the image, using the top-left point with our center placed correctly
 
 def draw_text_with_shadow(text, font, text_col, x_center, y_center, screen):
-    draw_text(text, font, (0,0,0), x_center+2, y_center+2, screen) # shadow
+    draw_text(text, font, (0,0,0), x_center+scaled(2), y_center+scaled(2), screen) # shadow
     draw_text(text, font, text_col, x_center, y_center, screen)
 
 def draw_transparent_rect(x_center, y_center, width, height, color_with_transparency, screen, radius=0):
@@ -209,44 +215,44 @@ def ask_ch_rating():
 
 def draw_start_screen(screen, game_mode, fonts, keybinds_panel_image):
     x = SCREEN_WIDTH // 2
-    draw_transparent_rect(x, 180, 600, 160, (20, 30, 50, 165), screen, radius=14) # add this thingy parameter=value to other functions for 
-    draw_text("Fly-by-wire fighter jet stabilisation", fonts["start_title"], (255, 255, 255), x, 135, screen)
-    draw_text(f"Mode: {GAME_MODE_LABELS[game_mode]}", fonts["message"], (255, 255, 255), x, 180, screen)
-    draw_text(f"press SPACE to begin", fonts["hint"], (220, 220, 220), x, 225, screen)
-    keybinds_rect = keybinds_panel_image.get_rect(center=(x, SCREEN_HEIGHT - 80))
+    draw_transparent_rect(x, scaled(180), scaled(600), scaled(160), (20, 30, 50, 165), screen, radius=scaled(14)) # add this thingy parameter=value to other functions for 
+    draw_text("Fly-by-wire fighter jet stabilisation", fonts["start_title"], (255, 255, 255), x, scaled(135), screen)
+    draw_text(f"Mode: {GAME_MODE_LABELS[game_mode]}", fonts["message"], (255, 255, 255), x, scaled(180), screen)
+    draw_text(f"press SPACE to begin", fonts["hint"], (220, 220, 220), x, scaled(225), screen)
+    keybinds_rect = keybinds_panel_image.get_rect(center=(x, SCREEN_HEIGHT - scaled(80)))
     screen.blit(keybinds_panel_image, keybinds_rect)
 
 
 def draw_flight_info(screen, game, fonts):
     
     if game["game_mode"] == "freeflight":    
-        draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, 23, screen) 
+        draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
         if game["game_state"] == "flying":
-            draw_text_with_shadow(f"{game['flight_time']:.1f} s", fonts["big"], (255,255,255), SCREEN_WIDTH//2, 60, screen)
+            draw_text_with_shadow(f"{game['flight_time']:.1f} s", fonts["big"], (255,255,255), SCREEN_WIDTH//2, scaled(60), screen)
     elif game["game_mode"] == "ladder":
-        draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, 23, screen) 
+        draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
         if game["game_state"] == "flying":
-            draw_text_with_shadow(f"a = {game['a']:.1f}", fonts["big"], (255,255,255), SCREEN_WIDTH//2, 60, screen)
-            draw_text_with_shadow(f"time: {game['flight_time']:.1f} s", fonts["medium"], (255,230,240), SCREEN_WIDTH//2, 104, screen)
+            draw_text_with_shadow(f"a = {game['a']:.1f}", fonts["big"], (255,255,255), SCREEN_WIDTH//2, scaled(60), screen)
+            draw_text_with_shadow(f"time: {game['flight_time']:.1f} s", fonts["medium"], (255,230,240), SCREEN_WIDTH//2, scaled(104), screen)
     elif game["game_mode"] == "lead":
-        draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, 23, screen) 
+        draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
         if game["game_state"] == "flying":
-            draw_text_with_shadow(f"{(abs(30-game['flight_time'])):.1f} s", fonts["big"], (255,255,255), SCREEN_WIDTH//2, 60, screen)
+            draw_text_with_shadow(f"{(abs(30-game['flight_time'])):.1f} s", fonts["big"], (255,255,255), SCREEN_WIDTH//2, scaled(60), screen)
             percent = round(100*game["time_on_target"]/game["flight_time"]) if game["flight_time"] != 0 else 0
             if game["on_target"]:
-                draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,205,90), SCREEN_WIDTH//2, 104, screen)
+                draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,205,90), SCREEN_WIDTH//2, scaled(104), screen)
             else:
-                draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,230,240), SCREEN_WIDTH//2, 104, screen)
+                draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,230,240), SCREEN_WIDTH//2, scaled(104), screen)
 
 
 
     
 
 def draw_end_screen(screen, fonts, end_details):
-    draw_transparent_rect(SCREEN_WIDTH//2, 215, 540, 160, end_details["color"], screen, radius=14)
-    draw_text(end_details["title"], fonts["end_title"], (255,255,255), SCREEN_WIDTH//2, 175, screen)
-    draw_text(end_details["message"], fonts["message"], (255,255,255), SCREEN_WIDTH//2, 220, screen)
-    draw_text("press SPACE to continue", fonts["hint"], (220,220,220), SCREEN_WIDTH//2, 265, screen)
+    draw_transparent_rect(SCREEN_WIDTH//2, scaled(215), scaled(540), scaled(160), end_details["color"], screen, radius=scaled(14))
+    draw_text(end_details["title"], fonts["end_title"], (255,255,255), SCREEN_WIDTH//2, scaled(175), screen)
+    draw_text(end_details["message"], fonts["message"], (255,255,255), SCREEN_WIDTH//2, scaled(220), screen)
+    draw_text("press SPACE to continue", fonts["hint"], (220,220,220), SCREEN_WIDTH//2, scaled(265), screen)
 
 
 def get_end_details(game):
@@ -306,25 +312,31 @@ def draw_a_jet(screen, jet_image, angle, position_from_center_x, position_from_c
     rotated_jet_image = get_rotated(jet_image, angle) # rotate the original image by the angle and store that image as the current one, turn into degrees from radians since thats what this function uses. images are in the form of surfaces
     rotated_jet_rect = rotated_jet_image.get_rect()
     rotated_jet_rect.x = SCREEN_WIDTH // 2 - rotated_jet_rect.width // 2 + center_of_mass_to_image_center_x * math.cos(angle) + center_of_mass_to_image_center_y * math.sin(angle) + position_from_center_x
-    rotated_jet_rect.y = SCREEN_HEIGHT // 2 - rotated_jet_rect.height // 2 + center_of_mass_to_image_center_y * math.cos(angle) - center_of_mass_to_image_center_x * math.sin(angle) - position_from_center_y + round(6 * math.sin((game_time/4.8)*2*3.14)) # I almost up on this part cuz it didnt work.. you gotta split the main vector from the center of image to center of mass(that vector's magitude stays constant as it rotates since it goes from the center of the image itself to some point on the image) into two vectors but those two vectros also gain their own two vectors since they turn too and the x vector now has y component and y vector has x component and thats why we have two sin and cos per vector.. AI helped me with this minus and nudged me a little 
+    rotated_jet_rect.y = SCREEN_HEIGHT // 2 - rotated_jet_rect.height // 2 + center_of_mass_to_image_center_y * math.cos(angle) - center_of_mass_to_image_center_x * math.sin(angle) - position_from_center_y + round(scaled(6) * math.sin((game_time/4.8)*2*3.14)) # I almost up on this part cuz it didnt work.. you gotta split the main vector from the center of image to center of mass(that vector's magitude stays constant as it rotates since it goes from the center of the image itself to some point on the image) into two vectors but those two vectros also gain their own two vectors since they turn too and the x vector now has y component and y vector has x component and thats why we have two sin and cos per vector.. AI helped me with this minus and nudged me a little 
     screen.blit(rotated_jet_image, (rotated_jet_rect.x, rotated_jet_rect.y))    # image is copied onto the surface and put on a position  
 
-def draw_gunsight(screen, original_gunsight_image, angle, position_from_center_x, position_from_center_y, scale=1):
-           
-    final_gunsight_image = pygame.transform.scale_by(original_gunsight_image, scale)
-    gunsight_rect = final_gunsight_image.get_rect()
+def draw_gunsight(screen, gunsight_image, angle, position_from_center_x, position_from_center_y):
+    gunsight_rect = gunsight_image.get_rect()
     gunsight_rect.x = SCREEN_WIDTH // 2 + position_from_center_x - gunsight_rect.width // 2
     gunsight_rect.y = SCREEN_HEIGHT // 2 - position_from_center_y - gunsight_rect.height // 2
-    screen.blit(final_gunsight_image, gunsight_rect)    # image is copied onto the surface and put on a position  
+    screen.blit(gunsight_image, gunsight_rect)    # image is copied onto the surface and put on a position  
 
 
 def draw_everything(screen, game, images, fonts):
-    #screen.fill("skyblue")      
-    if game["frame_count"] % BACKGROUND_REDRAW_EVERY == 0:
+    #screen.fill("skyblue")   
+    current_far_x_pos = [layer_x(name, game["game_time"]) for name in FAR_LAYERS] # get each x position in the current frame of the far backgrounds
+
+    if current_far_x_pos != game["last_far_x_pos"]: # check if the image has moved 
         draw_background(images["background_cache"], images["background_layers"], game["game_time"], FAR_LAYERS)
-    game["frame_count"] += 1
-    screen.blit(images["background_cache"], (0,0)) # show this photo, its gonna be frozen for 3 frames at a time
+        game["last_far_x_pos"] = current_far_x_pos
+
+    screen.blit(images["background_cache"], (0,0))
     draw_background(screen, images["background_layers"], game["game_time"], NEAR_LAYERS)
+
+
+    
+    
+    
     
     if game["game_mode"] == "lead":
         if game["on_target"]:
@@ -345,7 +357,8 @@ def draw_everything(screen, game, images, fonts):
         draw_end_screen(screen, fonts, get_end_details(game))
     if game["parameters_locked"]:        
         parameters_locked_pixel(screen, images["background_layers"]["01_sky.png"][0])
-    # draw_text(f"{game['fps']:.0f} FPS", fonts["small"], (255, 255, 255), 60, SCREEN_HEIGHT - 20, screen) used for optimisation might use it again
+    if SHOW_FPS:
+        draw_text(f"{game['fps']:.0f} FPS", fonts["small"], (255, 255, 255), 60, SCREEN_HEIGHT - 20, screen) # used for optimisation might use it again
     pygame.display.flip()
 
 
@@ -399,16 +412,19 @@ def get_background_layers():
             background_layers[file_name] = (cropped_layer, box.y)
     return background_layers
 
+def layer_x(file_name, game_time):
+    return int(-(LAYER_SPEEDS[file_name]* SCALE *game_time)%SCREEN_WIDTH)
+
 def draw_background(screen, background_layers, game_time, file_names): # Suprisingly easy to implement paralax scrolling with some images made in layers.. AI helped me with those constants for speed
     for file_name in file_names:
         layer, y = background_layers[file_name]        
-        if LAYER_SPEEDS[file_name] == 0:
-            screen.blit(layer, (0,y))
-        else:
-            x = -(LAYER_SPEEDS[file_name]*game_time)%SCREEN_WIDTH
-            screen.blit(layer, (x, y))
+        x = layer_x(file_name, game_time)
+        screen.blit(layer, (x, y))
+        if x > 0: # if its moved to the right needing a fill on the left
             screen.blit(layer, (x - SCREEN_WIDTH,y))
        
+
+
 
 def calculate_phases(seed):
     random_number_maker = random.Random(seed) # Ensures every random run is the same. basically just put this random.Random(seed) with literally any number and then just take a unirofmly random number random_number_maker.uniform(0,2*pi) and it always gives the same random numbers for every player run. its like seeds in minecraft xD
@@ -478,13 +494,13 @@ async def main():
     
     
     images = {
-        "jet" : pygame.transform.scale_by(get_image("jet1.png"), 0.17),
-        "lead_jet" : pygame.transform.scale_by(get_image("jet2.png"), 0.35),
-        "yellow_gunsight" : get_image("gunsight_yellow.png"),
-        "red_gunsight" : get_image("gunsight_red.png"),
+        "jet" : pygame.transform.scale_by(get_image("jet1.png"), 0.17 * SCALE),
+        "lead_jet" : pygame.transform.scale_by(get_image("jet2.png"), 0.35 * SCALE),
+        "yellow_gunsight" : pygame.transform.scale_by(get_image("gunsight_yellow.png"), SCALE),
+        "red_gunsight" : pygame.transform.scale_by(get_image("gunsight_red.png"), SCALE),
         "background_layers" : get_background_layers(),
-        "keybinds_panel" : pygame.transform.smoothscale(get_image("keybinds_start_screen.png"), (780, 120)),
-        "background_cache" : pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)).convert()
+        "keybinds_panel" : pygame.transform.smoothscale(get_image("keybinds_start_screen.png"), (scaled(780), scaled(120))),
+        "background_cache" : pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)).convert() # this convert is VERY important since it does not have SRCALPHA and no need for conversion since of .convert() (gotta understand this better tho)
     }
     
     
@@ -492,13 +508,13 @@ async def main():
     
     #-----------------------------------------------------------------------------------
     fonts = {
-        "small": pygame.font.SysFont("arial", 18, bold=True),
-        "medium": pygame.font.SysFont("arial", 20, bold=True),
-        "big" : pygame.font.SysFont("arial", 46, bold=True),
-        "start_title" : pygame.font.SysFont("arial", 26, bold=True),
-        "end_title" : pygame.font.SysFont("arial", 34, bold=True),
-        "message" : pygame.font.SysFont("arial", 22),
-        "hint" : pygame.font.SysFont("arial", 16, italic=True),       
+        "small": pygame.font.SysFont("arial", scaled(18), bold=True),
+        "medium": pygame.font.SysFont("arial", scaled(20), bold=True),
+        "big" : pygame.font.SysFont("arial", scaled(46), bold=True),
+        "start_title" : pygame.font.SysFont("arial", scaled(26), bold=True),
+        "end_title" : pygame.font.SysFont("arial",scaled(34), bold=True),
+        "message" : pygame.font.SysFont("arial", scaled(22)),
+        "hint" : pygame.font.SysFont("arial", scaled(16), italic=True),       
         
     }
     
@@ -538,7 +554,8 @@ async def main():
         "parameters_locked" : False,
         "gust_generator_random" : random.Random(20.06),
         "frame_count" : 0,
-        "fps" : 0
+        "fps" : 0,
+        "last_far_x_pos" : None
     }
 
 
@@ -569,8 +586,11 @@ async def main():
     running = True
     while running:
         # it was hella slow in broswer so a good 30 beats a sloppy 60 the pc cant keep up with
-        ms = clock.tick(45 if IN_BROWSER else 60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
-        #game["fps"] = clock.get_fps()
+        if IN_BROWSER:
+            ms = clock.tick()
+        else:
+            ms = clock.tick(60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
+        game["fps"] = clock.get_fps()
 
         # We do not put the frame rate to be 240 because updating the screen 
         # that many times would be demanding and its easier to do 4 physics calculations and 
