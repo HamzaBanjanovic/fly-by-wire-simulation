@@ -14,6 +14,7 @@ SCREEN_WIDTH = 1200
 SCREEN_HEIGHT = 675
 
 
+
 #Where the jet's center of mass sits in the image, as a fraction of the
 #image's width and height, measured from the top-left corner. Those numbers
 #are estimated from the image
@@ -32,7 +33,11 @@ DT = 1/240 # 1 / ((60 frames per second) * (4 repetitions per frame cuz otherwis
 U = 3 
 IN_BROWSER = sys.platform == "emscripten"
 
+BACKGROUND_REDRAW_EVERY = 3 if IN_BROWSER else 1
+
 LAG_STEP_MS = 50
+
+TEXT_CACHE = {}
 
 LAYER_SPEEDS = {
     "01_sky.png" : 0,
@@ -74,6 +79,11 @@ KEY_PRESSED_TO_PILOT_MODE = {
         pygame.K_KP5:"autopilot"}
 
 current_folder = os.path.dirname(os.path.abspath(__file__))
+
+ROTATION_CACHE = {}
+
+FAR_LAYERS = ["01_sky.png", "02_sun.png", "03_clouds_high.png", "04_mountains_far.png"]
+NEAR_LAYERS = ["05_clouds_mid.png", "06_mountains_near.png", "07a_hills_back.png", "07b_hills_middle.png", "07c_hills_front.png", "08_clouds_front.png"]
 
 #-----------------------------------
 
@@ -148,14 +158,21 @@ def physics_step(theta, omega, a, gust, u_used):
     theta = theta + omega * DT  # current angle influenced by the sum of all previous speeds
     return theta, omega
 
-def get_image(image_file_name):
+def get_image(image_file_name, transparent=True):
     # Load the jet image from the same folder as the script so its accessed no matter from which place the python runs from
     image_path = os.path.join(current_folder, image_file_name)
-    image = pygame.image.load(image_path).convert_alpha()
-    return image
+    image = pygame.image.load(image_path)
+    if transparent:
+        return image.convert_alpha()
+    return image.convert()
 
 def draw_text(text, font, text_col, x_center, y_center, screen):
-    img = font.render(text, True, text_col) #convert it into an image, images are surfaces, they are like unsticked stickers so they cant be assinged a position, and rect's are like borders you place before placing that sticker
+    key = (text, font, text_col)
+    if key not in TEXT_CACHE:
+        if len(TEXT_CACHE) > 300:
+            TEXT_CACHE.clear()
+        TEXT_CACHE[key] = font.render(text, True, text_col) # renders it as usual, but only if it hasnt been seen before  -  convert it into an image, images are surfaces, they are like unsticked stickers so they cant be assinged a position, and rect's are like borders you place before placing that sticker
+    img = TEXT_CACHE[key] 
     rect = img.get_rect(center=(x_center,y_center)) # set the center to be our deisred values. The values for rect.x and rect.y shift with it, so they are the top-left position values with our desired center, so its all good 
     screen.blit(img, (rect.x,rect.y)) # position the image, using the top-left point with our center placed correctly
 
@@ -248,7 +265,12 @@ def get_end_details(game):
             return {"title" : "LOST CONTROL", "message" : f"Survived: {t:.1f} s | On target: {percent}%", "color" : crimson}
 
 
-
+def get_rotated(image, angle):
+    degrees = round(math.degrees(angle) * 4) / 4 # quadrubple - round - divide by 4 so it always snaps to the nearest 0.25 
+    key = (image, degrees)
+    if key not in ROTATION_CACHE:
+        ROTATION_CACHE[key] = pygame.transform.rotate(image, degrees)
+    return ROTATION_CACHE[key]
 
 
 def write_out_difficulty_details():
@@ -281,7 +303,7 @@ def draw_a_jet(screen, jet_image, angle, position_from_center_x, position_from_c
     center_of_mass_to_image_center_x = 0.5 * jet_width - center_of_mass_offset_x
     center_of_mass_to_image_center_y = 0.5 * jet_height - center_of_mass_offset_y
 
-    rotated_jet_image = pygame.transform.rotate(jet_image, math.degrees(angle)) # rotate the original image by the angle and store that image as the current one, turn into degrees from radians since thats what this function uses. images are in the form of surfaces
+    rotated_jet_image = get_rotated(jet_image, angle) # rotate the original image by the angle and store that image as the current one, turn into degrees from radians since thats what this function uses. images are in the form of surfaces
     rotated_jet_rect = rotated_jet_image.get_rect()
     rotated_jet_rect.x = SCREEN_WIDTH // 2 - rotated_jet_rect.width // 2 + center_of_mass_to_image_center_x * math.cos(angle) + center_of_mass_to_image_center_y * math.sin(angle) + position_from_center_x
     rotated_jet_rect.y = SCREEN_HEIGHT // 2 - rotated_jet_rect.height // 2 + center_of_mass_to_image_center_y * math.cos(angle) - center_of_mass_to_image_center_x * math.sin(angle) - position_from_center_y + round(6 * math.sin((game_time/4.8)*2*3.14)) # I almost up on this part cuz it didnt work.. you gotta split the main vector from the center of image to center of mass(that vector's magitude stays constant as it rotates since it goes from the center of the image itself to some point on the image) into two vectors but those two vectros also gain their own two vectors since they turn too and the x vector now has y component and y vector has x component and thats why we have two sin and cos per vector.. AI helped me with this minus and nudged me a little 
@@ -298,8 +320,11 @@ def draw_gunsight(screen, original_gunsight_image, angle, position_from_center_x
 
 def draw_everything(screen, game, images, fonts):
     #screen.fill("skyblue")      
-    draw_background(screen, images["background_layers"], game["game_time"])
-    
+    if game["frame_count"] % BACKGROUND_REDRAW_EVERY == 0:
+        draw_background(images["background_cache"], images["background_layers"], game["game_time"], FAR_LAYERS)
+    game["frame_count"] += 1
+    screen.blit(images["background_cache"], (0,0)) # show this photo, its gonna be frozen for 3 frames at a time
+    draw_background(screen, images["background_layers"], game["game_time"], NEAR_LAYERS)
     
     if game["game_mode"] == "lead":
         if game["on_target"]:
@@ -319,7 +344,8 @@ def draw_everything(screen, game, images, fonts):
     elif game["game_state"] == "finished":
         draw_end_screen(screen, fonts, get_end_details(game))
     if game["parameters_locked"]:        
-        parameters_locked_pixel(screen, images["background_layers"]["01_sky.png"])
+        parameters_locked_pixel(screen, images["background_layers"]["01_sky.png"][0])
+    # draw_text(f"{game['fps']:.0f} FPS", fonts["small"], (255, 255, 255), 60, SCREEN_HEIGHT - 20, screen) used for optimisation might use it again
     pygame.display.flip()
 
 
@@ -358,17 +384,30 @@ def get_background_layers():
     bg_folder = os.path.join(current_folder, "backgrounds") 
     for file_name in sorted(os.listdir(bg_folder)): # sorted because os.listdir has no fixed order for some operatin systems, and they must be drawn back to front (01_, 02_, ....)
         file_path = os.path.join(bg_folder, file_name)
-        raw_layer = get_image(file_path)
+        raw_layer = get_image(file_path, transparent=(file_name != "01_sky.png"))
         scaled_layer = pygame.transform.scale(raw_layer, (SCREEN_WIDTH, SCREEN_HEIGHT))
-        background_layers[file_name] = scaled_layer
+        # it was hella slow in broswer so i gotta cut most of the image and position it precisely since it otherwise takes too much memory
+        if file_name == "01_sky.png":
+            background_layers[file_name] = (scaled_layer, 0) # so its file_name : (scaled_layer, 0)
+        else:
+            # ADD SOMETHING IN CASE THAT THE IMAGE IS NOT WIDTH TO WITDTH FULL WITH PIXELS
+            box = scaled_layer.get_bounding_rect() # gets the rect around the image ONLY where there is pixels. normal get_rect gets it around the whole image even if its half empty
+            cropped_layer = scaled_layer.subsurface(box).copy() # .copy() cuz without it its still connected to scaled_layer
+            
+            
+
+            background_layers[file_name] = (cropped_layer, box.y)
     return background_layers
 
-def draw_background(screen, background_layers, game_time): # Suprisingly easy to implement paralax scrolling with some images made in layers.. AI helped me with those constants for speed
-    for file_name, layer in background_layers.items():
-        if file_name in LAYER_SPEEDS:
+def draw_background(screen, background_layers, game_time, file_names): # Suprisingly easy to implement paralax scrolling with some images made in layers.. AI helped me with those constants for speed
+    for file_name in file_names:
+        layer, y = background_layers[file_name]        
+        if LAYER_SPEEDS[file_name] == 0:
+            screen.blit(layer, (0,y))
+        else:
             x = -(LAYER_SPEEDS[file_name]*game_time)%SCREEN_WIDTH
-            screen.blit(layer, (x, 0))
-            screen.blit(layer, (x - SCREEN_WIDTH,0))
+            screen.blit(layer, (x, y))
+            screen.blit(layer, (x - SCREEN_WIDTH,y))
        
 
 def calculate_phases(seed):
@@ -444,7 +483,8 @@ async def main():
         "yellow_gunsight" : get_image("gunsight_yellow.png"),
         "red_gunsight" : get_image("gunsight_red.png"),
         "background_layers" : get_background_layers(),
-        "keybinds_panel" : pygame.transform.smoothscale(get_image("keybinds_start_screen.png"), (780, 120))
+        "keybinds_panel" : pygame.transform.smoothscale(get_image("keybinds_start_screen.png"), (780, 120)),
+        "background_cache" : pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)).convert()
     }
     
     
@@ -496,7 +536,9 @@ async def main():
         "pilot_mode" : "unassisted",
         "game_mode" : next(mode_cycler),
         "parameters_locked" : False,
-        "gust_generator_random" : random.Random(20.06)
+        "gust_generator_random" : random.Random(20.06),
+        "frame_count" : 0,
+        "fps" : 0
     }
 
 
@@ -526,8 +568,10 @@ async def main():
 
     running = True
     while running:
-        
-        ms = clock.tick(60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
+        # it was hella slow in broswer so a good 30 beats a sloppy 60 the pc cant keep up with
+        ms = clock.tick(45 if IN_BROWSER else 60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
+        #game["fps"] = clock.get_fps()
+
         # We do not put the frame rate to be 240 because updating the screen 
         # that many times would be demanding and its easier to do 4 physics calculations and 
         # show the plane after that finished moment
@@ -637,6 +681,7 @@ async def main():
         # and only computers running below 10fps wont show real time physics (and below 10 fps the game is unplayable anyway)
         steps_per_frame = max(1, min(round(ms / 1000 / DT), 24))  # (1/DT)/(1000/ms) At the desired frame rate, it mathces the 4 frames needed (240 / 60 = 4)  and at lower frame rates it increases the amount of repetitions ensuring that the game runs at the same rate even if the pc is slow (for example fps = 30 then the repetitions are 240 / 30 = 8, so it catches up and it moves as usual, just a little more jumpy and laggy). 
         for step in range(steps_per_frame):
+
             game["game_time"] += DT
             if game["game_state"] == "flying":                
                 game["queue"].append(game["u"])
