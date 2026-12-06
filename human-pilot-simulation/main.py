@@ -10,8 +10,9 @@ import pygame
 
 #--------------------------------------------------------------------
 IN_BROWSER = sys.platform == "emscripten"
+USE_RLE = IN_BROWSER
 
-BROWSER_WIDTH = 1024
+BROWSER_WIDTH = 1120
 SCREEN_WIDTH = BROWSER_WIDTH if IN_BROWSER else 1200
 SCREEN_HEIGHT = SCREEN_WIDTH * 9 // 16
 SCALE = SCREEN_WIDTH / 1200
@@ -36,10 +37,7 @@ LEAD_JET_DISTANCE = 0.67 * SCREEN_HEIGHT
 TARGET_ALIGNMENT_TOLERANCE = math.radians(5) #degrees
 
 DT = 1/240 # 1 / ((60 frames per second) * (4 repetitions per frame cuz otherwise its too slow)) -> frame and frame cancel and 1/s becomes s so 1/240s   TIME PER ONE OF THE 4 STEPS
-U = 3 
-
-
-BACKGROUND_REDRAW_EVERY = 3 if IN_BROWSER else 1
+U = 3
 
 LAG_STEP_MS = 50
 
@@ -275,7 +273,7 @@ def get_rotated(image, angle):
     degrees = round(math.degrees(angle) * 4) / 4 # quadrubple - round - divide by 4 so it always snaps to the nearest 0.25 
     key = (image, degrees)
     if key not in ROTATION_CACHE:
-        ROTATION_CACHE[key] = pygame.transform.rotate(image, degrees)
+        ROTATION_CACHE[key] = prepare_sprite(pygame.transform.rotate(image, degrees))
     return ROTATION_CACHE[key]
 
 
@@ -315,7 +313,7 @@ def draw_a_jet(screen, jet_image, angle, position_from_center_x, position_from_c
     rotated_jet_rect.y = SCREEN_HEIGHT // 2 - rotated_jet_rect.height // 2 + center_of_mass_to_image_center_y * math.cos(angle) - center_of_mass_to_image_center_x * math.sin(angle) - position_from_center_y + round(scaled(6) * math.sin((game_time/4.8)*2*3.14)) # I almost up on this part cuz it didnt work.. you gotta split the main vector from the center of image to center of mass(that vector's magitude stays constant as it rotates since it goes from the center of the image itself to some point on the image) into two vectors but those two vectros also gain their own two vectors since they turn too and the x vector now has y component and y vector has x component and thats why we have two sin and cos per vector.. AI helped me with this minus and nudged me a little 
     screen.blit(rotated_jet_image, (rotated_jet_rect.x, rotated_jet_rect.y))    # image is copied onto the surface and put on a position  
 
-def draw_gunsight(screen, gunsight_image, angle, position_from_center_x, position_from_center_y):
+def draw_gunsight(screen, gunsight_image, position_from_center_x, position_from_center_y):
     gunsight_rect = gunsight_image.get_rect()
     gunsight_rect.x = SCREEN_WIDTH // 2 + position_from_center_x - gunsight_rect.width // 2
     gunsight_rect.y = SCREEN_HEIGHT // 2 - position_from_center_y - gunsight_rect.height // 2
@@ -327,7 +325,7 @@ def draw_everything(screen, game, images, fonts):
     current_far_x_pos = [layer_x(name, game["game_time"]) for name in FAR_LAYERS] # get each x position in the current frame of the far backgrounds
 
     if current_far_x_pos != game["last_far_x_pos"]: # check if the image has moved 
-        draw_background(images["background_cache"], images["background_layers"], game["game_time"], FAR_LAYERS)
+        draw_background(images["background_cache"], images["background_layers"], game["game_time"], FAR_LAYERS) # draw the current images of the FAR_LAYERS onto yet-to-be-blitted image, which gets repainted only when any of the FAR_LAYER elements has moved a whole pixel (not every single one, so that might be every few frames or so) in order to save on time, while being blitted every frame 
         game["last_far_x_pos"] = current_far_x_pos
 
     screen.blit(images["background_cache"], (0,0))
@@ -344,7 +342,7 @@ def draw_everything(screen, game, images, fonts):
         else:
             gunsight = images["yellow_gunsight"]
         draw_a_jet(screen, images["lead_jet"], game["lead_angle"], LEAD_JET_DISTANCE*math.cos(game["lead_angle"]), LEAD_JET_DISTANCE*math.sin(game["lead_angle"]))
-        draw_gunsight(screen, gunsight, game["theta"], LEAD_JET_DISTANCE*math.cos(game["theta"]), LEAD_JET_DISTANCE*math.sin(game["theta"]))
+        draw_gunsight(screen, gunsight, LEAD_JET_DISTANCE*math.cos(game["theta"]), LEAD_JET_DISTANCE*math.sin(game["theta"]))
     # draw_transparent_rect(SCREEN_WIDTH//2, round(SCREEN_HEIGHT*(0.75)), SCREEN_WIDTH, SCREEN_HEIGHT*0.25, (137, 81, 41, 255), screen)       gotta add ground
     draw_a_jet(screen, images["jet"], game["theta"], 0, 0, game["game_time"])
     draw_flight_info(screen, game, fonts)
@@ -358,7 +356,7 @@ def draw_everything(screen, game, images, fonts):
     if game["parameters_locked"]:        
         parameters_locked_pixel(screen, images["background_layers"]["01_sky.png"][0])
     if SHOW_FPS:
-        draw_text(f"{game['fps']:.0f} FPS", fonts["small"], (255, 255, 255), 60, SCREEN_HEIGHT - 20, screen) # used for optimisation might use it again
+        draw_text(f"{game['fps']:.0f} FPS", fonts["small"], (255, 255, 255), scaled(60), SCREEN_HEIGHT - scaled(20), screen) # used for optimisation might use it again
     pygame.display.flip()
 
 
@@ -392,6 +390,16 @@ def get_increased_queue(lag_ms, queue):
 def get_queue_length(lag_ms):
     return round(lag_ms / 1000 / DT) # # SECONDS / DT => seconds to number of steps  ->    200 / 1000 / time per one of the 4 steps = 48 meaning 200ms is equivalent of 48 steps in our game
 
+def prepare_sprite(surface):
+    if USE_RLE:
+        surface.set_alpha(255, pygame.RLEACCEL) 
+        # 255 so its visible, RLEACCEL = prepares the image so it skips invisible pixels,
+        # copies the solid pixels straight over and only mix partly see-through (edge) ones
+        # otherwise it goes through each pixel one by one unnecessarily
+        # and with this it says "oh theres 500 empty pixels, skipping those" so its like a zip file
+        # so RLE images are slower to modify after they are made but quicker as a blit source for which we are using it (pygame documentation https://pyga.me/docs/ref/surface.html#pygame.Surface.set_alpha)
+    return surface
+
 def get_background_layers():
     background_layers = {}
     bg_folder = os.path.join(current_folder, "backgrounds") 
@@ -399,13 +407,13 @@ def get_background_layers():
         file_path = os.path.join(bg_folder, file_name)
         raw_layer = get_image(file_path, transparent=(file_name != "01_sky.png"))
         scaled_layer = pygame.transform.scale(raw_layer, (SCREEN_WIDTH, SCREEN_HEIGHT))
-        # it was hella slow in broswer so i gotta cut most of the image and position it precisely since it otherwise takes too much memory
+        # it was hella slow in broswer so i had to cut the empty part of the image so less is drawn every single frame
         if file_name == "01_sky.png":
             background_layers[file_name] = (scaled_layer, 0) # so its file_name : (scaled_layer, 0)
         else:
-            # ADD SOMETHING IN CASE THAT THE IMAGE IS NOT WIDTH TO WITDTH FULL WITH PIXELS
+            # all layers are full width so no need for handling that
             box = scaled_layer.get_bounding_rect() # gets the rect around the image ONLY where there is pixels. normal get_rect gets it around the whole image even if its half empty
-            cropped_layer = scaled_layer.subsurface(box).copy() # .copy() cuz without it its still connected to scaled_layer
+            cropped_layer = prepare_sprite(scaled_layer.subsurface(box).copy()) # prepare it since we need speed; .copy() cuz without it its still connected to scaled_layer and this makes a copy
             
             
 
@@ -493,14 +501,15 @@ async def main():
     
     
     
-    images = {
-        "jet" : pygame.transform.scale_by(get_image("jet1.png"), 0.17 * SCALE),
-        "lead_jet" : pygame.transform.scale_by(get_image("jet2.png"), 0.35 * SCALE),
-        "yellow_gunsight" : pygame.transform.scale_by(get_image("gunsight_yellow.png"), SCALE),
-        "red_gunsight" : pygame.transform.scale_by(get_image("gunsight_red.png"), SCALE),
-        "background_layers" : get_background_layers(),
-        "keybinds_panel" : pygame.transform.smoothscale(get_image("keybinds_start_screen.png"), (scaled(780), scaled(120))),
-        "background_cache" : pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)).convert() # this convert is VERY important since it does not have SRCALPHA and no need for conversion since of .convert() (gotta understand this better tho)
+    images = { 
+        # preparing only stuff that is partially see-through 
+        "jet" : pygame.transform.scale_by(get_image("jet1.png"), 0.17 * SCALE), # it never gets blitted like this since it rotates, so we RLE the rotation
+        "lead_jet" : pygame.transform.scale_by(get_image("jet2.png"), 0.35 * SCALE), # same for this, RLE the rotation
+        "yellow_gunsight" : prepare_sprite(pygame.transform.scale_by(get_image("gunsight_yellow.png"), SCALE)),
+        "red_gunsight" : prepare_sprite(pygame.transform.scale_by(get_image("gunsight_red.png"), SCALE)),        
+        "keybinds_panel" : prepare_sprite(pygame.transform.smoothscale(get_image("keybinds_start_screen.png"), (scaled(780), scaled(120)))),
+        "background_layers" : get_background_layers(), # those are already RLE-d in get_background_layers()
+        "background_cache" : pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)).convert() # solid photo of the far layers(blended once cuz nothing behind it so doesnt need blending): no SRCALPHA = no see through pixels , and .convert() just speeds up the drawing cuz its like a fast copy
     }
     
     
@@ -553,7 +562,6 @@ async def main():
         "game_mode" : next(mode_cycler),
         "parameters_locked" : False,
         "gust_generator_random" : random.Random(20.06),
-        "frame_count" : 0,
         "fps" : 0,
         "last_far_x_pos" : None
     }
@@ -585,9 +593,9 @@ async def main():
 
     running = True
     while running:
-        # it was hella slow in broswer so a good 30 beats a sloppy 60 the pc cant keep up with
+        
         if IN_BROWSER:
-            ms = clock.tick()
+            ms = clock.tick() # no limit, browser sets the pace
         else:
             ms = clock.tick(60) # Amount of FRAMES per SECOND so: ONE frame after every 1/60 = 0.01666667s or as it calculates 1s = 1000ms so it outputs 1000/60 = 16.666667 miliseconds per frame MAX, or less, if PC is slow        
         game["fps"] = clock.get_fps()
@@ -754,11 +762,11 @@ async def main():
         
         
         
-        #---------------------------------------
+        #------------save run:
         save_run_if_finished(game, player_name)
-        #--------------------------------------
+        
 
-        await asyncio.sleep(0) # line used for asyncio for some reason
+        await asyncio.sleep(0) # browser controls frame rate so it comes back when the screen is ready for the next frame
     pygame.quit()
 
 
