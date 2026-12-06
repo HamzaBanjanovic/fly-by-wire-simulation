@@ -98,11 +98,11 @@ def draw_stick_bar(screen, stick):
 
     # CLEAN UP THIS PART KASNIJE
 
-    pygame.draw.rect(screen, "white", (50,SCREEN_HEIGHT//2-(MAX_STICK_TRAVEL_PX),34,-2*(SCREEN_HEIGHT*0.5-(SCREEN_HEIGHT//2+(MAX_STICK_TRAVEL_PX)))))
+    pygame.draw.rect(screen, (45, 55, 70), (50,SCREEN_HEIGHT//2-(MAX_STICK_TRAVEL_PX),34,-2*(SCREEN_HEIGHT*0.5-(SCREEN_HEIGHT//2+(MAX_STICK_TRAVEL_PX)))))
     if stick > 0: # Draw rectangles that are used for visualising the pilots push         
-        pygame.draw.rect(screen, "saddlebrown", (50,capped_stick_bar,34,SCREEN_HEIGHT*0.5 - capped_stick_bar))
+        pygame.draw.rect(screen, (210, 185, 140), (50,capped_stick_bar,34,SCREEN_HEIGHT*0.5 - capped_stick_bar))
     else:        
-        pygame.draw.rect(screen, "saddlebrown", (50,SCREEN_HEIGHT*0.5,34,-(SCREEN_HEIGHT*0.5-capped_stick_bar)))
+        pygame.draw.rect(screen, (210, 185, 140), (50,SCREEN_HEIGHT*0.5,34,-(SCREEN_HEIGHT*0.5-capped_stick_bar)))
 
 def get_stick_command(last_command, target, step_size=4):   #you cannot tepeort stick from 0 to 0.75 instantly
     command = last_command
