@@ -190,15 +190,60 @@ def draw_transparent_rect(x_center, y_center, width, height, color_with_transpar
     rect = rectangle_surface.get_rect(center=(x_center,y_center)) # center the rect position
     screen.blit(rectangle_surface, (rect.x,rect.y))
 
-def add_run_to_csv(player_name, game_mode, pilot_mode, lag, a, score, CH_rating="-"): # Adding this so I can create a mini research    
+def add_run_to_csv(player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, score, stick_travel_total, aim_error_average, CH_rating): # Adding this so I can create a mini research    
     csv_path = os.path.join(current_folder, "player_runs.csv")
-    row = [player_name, game_mode, pilot_mode, lag, a, score, CH_rating] # Cooper-Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
-    file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
-    with open(csv_path, "a", newline="") as csv_file:        
-        writer = csv.writer(csv_file)        
-        if file_is_empty:
-            writer.writerow(["Player name", "Game mode", "Pilot mode", "Lag (ms)", "Instability coefficient(a)", "Score", "CH_rating"])
-        writer.writerow(row)
+    row = [player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, score, stick_travel_total,aim_error_average, CH_rating] # Cooper-Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
+    while True:
+        try:
+            file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
+            with open(csv_path, "a", newline="") as csv_file:        
+                writer = csv.writer(csv_file)        
+                if file_is_empty:
+                    writer.writerow(["Player name", "Game mode", "Attempt count (per player)", "Pilot mode", "Lag (ms)", "Instability coefficient (a)", "Flight time (s)", "Score",  "Stick travel total", "Aim error average","CH_rating"])
+                writer.writerow(row)
+            return
+        except PermissionError:
+            input("Can't save run: player_runs.csv is open. Close it and press Enter to retry...")
+
+def get_latest_player_number():
+    csv_path = os.path.join(current_folder, "player_runs.csv")
+    last_read_player = 0
+    while True:
+        try:
+            file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0)
+            if file_is_empty:
+                return 0
+            with open(csv_path, "r", newline="") as csv_file:        
+                reader = csv.reader(csv_file) 
+                next(reader)       
+                for row in reader:
+                    if int(row[0][1:]) > last_read_player:
+                        last_read_player = int(row[0][1:])
+                return int(last_read_player)
+        except PermissionError:
+            input("Can't read csv: player_runs.csv is open. Close it and press Enter to retry...")
+
+def fetch_last_attempt(game, player_name):
+    csv_path = os.path.join(current_folder, "player_runs.csv")
+    last_attempt = 0
+    while True:
+        try:
+            file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0)
+            if file_is_empty:
+                return 0
+            with open(csv_path, "r", newline="") as csv_file:        
+                reader = csv.reader(csv_file) 
+                next(reader)       
+                for row in reader:
+                    if row[0] == player_name and last_attempt < int(row[2]):
+                        last_attempt = int(row[2])
+                        
+                game["attempt_count"] = last_attempt
+                return
+
+         
+        except PermissionError:
+            input("Can't read csv: player_runs.csv is open. Close it and press Enter to retry...")
 
 def ask_ch_rating():
     write_out_difficulty_details()
@@ -455,23 +500,32 @@ def reset_run(game): # no returning needed since it alters the game dict directl
     game["time_on_target"] = 0
     game["on_target"] = False
     game["gust_generator_random"] = random.Random(20.06)
+    game["aim_error_sum"] = 0
+    game["stick_travel_total"] = 0
+    game["last_stick"] = 0
+    if game["game_mode"] == "ladder":
+        game["a"] = 0.5
+    
 
 def save_run_if_finished(game, player_name):
-    if not game["just_crashed"]:
+    if not game["just_finished"]:
         return
-    game["just_crashed"] = False
-    if IN_BROWSER:
+    game["just_finished"] = False
+    if IN_BROWSER or game["game_mode"] == "freeflight":
         return
+    game["attempt_count"] += 1
+    
+    
     if game["game_mode"] == "ladder":
-        score = round(game["a"]-1, 2)
-        add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), score)
+        score = round(game["a"], 2)
+        add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 1),score, round(game["stick_travel_total"], 2) ,"-", "-")
         
     elif game["game_mode"] == "lead":
-        score = round(100 * (game["time_on_target"]/30)) # ajdust this
+        score = round(100 * (game["time_on_target"]/30)) 
         if game["pilot_mode"] == "autopilot":
-            add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), score)
+            add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 1), score, "-",round(game["aim_error_sum"] / game["flight_time"], 5), "-")
         else:
-            add_run_to_csv(player_name, game["game_mode"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), score, ask_ch_rating())
+            add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 1), score, round(game["stick_travel_total"], 2), round(game["aim_error_sum"] / game["flight_time"], 5), ask_ch_rating())
 
 def parameters_locked_pixel(screen, sky_image):
     r, g, b, _ = sky_image.get_at((4,4))
@@ -550,23 +604,26 @@ async def main():
         "game_state" : "start",
         "flight_time" : 0,
         "game_time" : 0,
-        "just_crashed":False,
+        "just_finished":False,
         "lead_angle":0,
         "time_on_target" : 0,
         "on_target" : False,      
         "stick" : 0,
+        "last_stick" : 0,
         "u" : 0,
         "queue" : [],
         "a_counter" : 0,
         "pilot_mode" : "unassisted",
         "game_mode" : next(mode_cycler),
-        "parameters_locked" : False,
+        "parameters_locked" : True,
         "gust_generator_random" : random.Random(20.06),
         "fps" : 0,
-        "last_far_x_pos" : None
+        "last_far_x_pos" : None,
+        "attempt_count" : 0,
+        "aim_error_sum" : 0
     }
 
-
+    
     
     phases = calculate_phases(20.06)
     
@@ -582,15 +639,26 @@ async def main():
 
     if not IN_BROWSER:
         while True:
-            player_name = input("Name: ").strip()
-            if player_name:
+            print(f"Press ENTER for new player: P{get_latest_player_number() + 1}")
+            player_name = input("Continue another player = type code(eg. P14): ").strip()
+
+            if player_name == "":
+                player_name = f"P{get_latest_player_number() + 1}"
+                break
+            
+            if player_name[0].upper() == "P" and player_name[1:].isdigit() and int(player_name[1:]) >= 1 and int(player_name[1:]) <= get_latest_player_number():
+                player_name = f"P{int(player_name[1:])}"
                 break
             print()
             print("Please enter a valid name.")
+        fetch_last_attempt(game, player_name)
     else:
         player_name = "web_guest"
+    print()
+    print(f"Current player: {player_name}")
     
-
+        
+    
     running = True
     while running:
         
@@ -670,9 +738,9 @@ async def main():
                             game["game_state"] = "start"
                         else:
                             game["game_state"] = "flying"
+                            pygame.mouse.set_pos((round(SCREEN_WIDTH * 0.75), SCREEN_HEIGHT // 2))
                         reset_run(game)
-                        if game["game_mode"] == "ladder":
-                            game["a"] = 1
+                        
                         
                             
                         
@@ -709,20 +777,21 @@ async def main():
         # and only computers running below 10fps wont show real time physics (and below 10 fps the game is unplayable anyway)
         steps_per_frame = max(1, min(round(ms / 1000 / DT), 24))  # (1/DT)/(1000/ms) At the desired frame rate, it mathces the 4 frames needed (240 / 60 = 4)  and at lower frame rates it increases the amount of repetitions ensuring that the game runs at the same rate even if the pc is slow (for example fps = 30 then the repetitions are 240 / 30 = 8, so it catches up and it moves as usual, just a little more jumpy and laggy). 
         for step in range(steps_per_frame):
-
             game["game_time"] += DT
             if game["game_state"] == "flying":                
                 game["queue"].append(game["u"])
                 u_used = game["queue"].pop(0)
-                game["gust"] = 0.992 * game["gust"] + game["gust_generator_random"].gauss(0, 0.05) # 0.992 chosen so it fades to HALF of the gust in about ln(0.5)/ln(0.992) = 86.30 steps which is about 86.3 * DT = 0.359 seconds. And random values will mostly be between 0.1 and -0.1 cuz of standard deviation being 0.05 cuz 95 rule is 2*0.05 = 0.1              
+                game["gust"] = 0.992 * game["gust"] + game["gust_generator_random"].gauss(0, 0.05) # 0.992 chosen so it fades to HALF of the gust in about ln(0.5)/ln(0.992) = 86.30 steps which is about 86.3 * DT = 0.359 seconds. And random values will mostly be between 0.1 and -0.1 cuz of standard deviation being 0.05 cuz 95 rule is 2*0.05 = 0.1.. 0.4 s.d. and 0.1 to -0.1 is per kick fix comment          
                           
                 
                 game["theta"], game["omega"] = physics_step(game["theta"], game["omega"], game["a"], game["gust"], u_used)
                 
-
+                if game["game_mode"] == "lead" or game["game_mode"] == "ladder":
+                    game["stick_travel_total"] += abs(game["stick"] - game["last_stick"])
+                    game["last_stick"] = game["stick"]
                 if game["game_mode"] == "lead":
                     game["lead_angle"] = calculate_lead_angle(phases, game["flight_time"], game["a"])
-                    
+                    game["aim_error_sum"] += abs(game["theta"]-game["lead_angle"]) * DT
                     
                     if abs(game["theta"]-game["lead_angle"]) < TARGET_ALIGNMENT_TOLERANCE:
                         game["time_on_target"] = game["time_on_target"] + DT
@@ -731,13 +800,13 @@ async def main():
                         game["on_target"] = False
                     if game["flight_time"] >= 30:
                         game["game_state"] = "finished"
-                        game["just_crashed"] = True
+                        game["just_finished"] = True
 
                 elif game["game_mode"] == "ladder":                                
-                    game["a"] = 1 + game["flight_time"]/5
+                    game["a"] = 0.5 + game["flight_time"]/15
                     if game["a"] > 40:
                         game["game_state"] = "finished"
-                        game["just_crashed"] = True
+                        game["just_finished"] = True
                 game["flight_time"] += DT
 
 
@@ -749,7 +818,7 @@ async def main():
             
             if abs(game["theta"]) > CRASH_ANGLE and game["game_state"] == "flying": # Resets the plane when it is clear it will crash
                 game["game_state"] = "finished"
-                game["just_crashed"] = True
+                game["just_finished"] = True
                 
                 
                 
