@@ -190,16 +190,16 @@ def draw_transparent_rect(x_center, y_center, width, height, color_with_transpar
     rect = rectangle_surface.get_rect(center=(x_center,y_center)) # center the rect position
     screen.blit(rectangle_surface, (rect.x,rect.y))
 
-def add_run_to_csv(player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, score, stick_travel_total, aim_error_average, CH_rating): # Adding this so I can create a mini research    
+def add_run_to_csv(player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, time_on_target, stick_reversals,stick_travel_total, aim_error_average, CH_rating): # Adding this so I can create a mini research    
     csv_path = os.path.join(current_folder, "player_runs.csv")
-    row = [player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, score, stick_travel_total,aim_error_average, CH_rating] # Cooper-Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
+    row = [player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, time_on_target, stick_reversals,stick_travel_total,aim_error_average, CH_rating] # Cooper-Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
     while True:
         try:
             file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
             with open(csv_path, "a", newline="") as csv_file:        
                 writer = csv.writer(csv_file)        
                 if file_is_empty:
-                    writer.writerow(["Player name", "Game mode", "Attempt count (per player)", "Pilot mode", "Lag (ms)", "Instability coefficient (a)", "Flight time (s)", "Score",  "Stick travel total", "Aim error average","CH_rating"])
+                    writer.writerow(["Player name", "Game mode", "Attempt count (per player)", "Pilot mode", "Lag (ms)", "Instability coefficient 'a' ", "Flight time (s)", "Time on target (s)",  "Stick reversals","Stick travel total", "Aim error average","CH_rating"])
                 writer.writerow(row)
             return
         except PermissionError:
@@ -503,6 +503,8 @@ def reset_run(game): # no returning needed since it alters the game dict directl
     game["aim_error_sum"] = 0
     game["stick_travel_total"] = 0
     game["last_stick"] = 0
+    game["stick_reversals"] = 0
+    game["last_stick_direction"] = 0
     if game["game_mode"] == "ladder":
         game["a"] = 0.5
     
@@ -517,15 +519,13 @@ def save_run_if_finished(game, player_name):
     
     
     if game["game_mode"] == "ladder":
-        score = round(game["a"], 2)
-        add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 1),score, round(game["stick_travel_total"], 2) ,"-", "-")
+        add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2),"-", game["stick_reversals"],round(game["stick_travel_total"], 2) ,"-", "-")
         
     elif game["game_mode"] == "lead":
-        score = round(100 * (game["time_on_target"]/30)) 
         if game["pilot_mode"] == "autopilot":
-            add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 1), score, "-",round(game["aim_error_sum"] / game["flight_time"], 5), "-")
+            add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],"-",round(game["aim_error_sum"] / game["flight_time"], 5), "-")
         else:
-            add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 1), score, round(game["stick_travel_total"], 2), round(game["aim_error_sum"] / game["flight_time"], 5), ask_ch_rating())
+            add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],round(game["stick_travel_total"], 2), round(game["aim_error_sum"] / game["flight_time"], 5), ask_ch_rating())
 
 def parameters_locked_pixel(screen, sky_image):
     r, g, b, _ = sky_image.get_at((4,4))
@@ -620,7 +620,9 @@ async def main():
         "fps" : 0,
         "last_far_x_pos" : None,
         "attempt_count" : 0,
-        "aim_error_sum" : 0
+        "aim_error_sum" : 0,
+        "stick_reversals" : 0,
+        "last_stick_direction" : 0
     }
 
     
@@ -787,8 +789,20 @@ async def main():
                 game["theta"], game["omega"] = physics_step(game["theta"], game["omega"], game["a"], game["gust"], u_used)
                 
                 if game["game_mode"] == "lead" or game["game_mode"] == "ladder":
-                    game["stick_travel_total"] += abs(game["stick"] - game["last_stick"])
+
+                    change = game["stick"] - game["last_stick"]
+                    if abs(change) > 0.01: # ignoring mouse jitter
+                        direction = 1 if change > 0 else -1
+                        if game["last_stick_direction"] != direction and game["last_stick_direction"] != 0:
+                            game["stick_reversals"] += 1
+                        game["last_stick_direction"] = direction
+
+                    game["stick_travel_total"] += abs(change)
                     game["last_stick"] = game["stick"]
+
+                    
+
+
                 if game["game_mode"] == "lead":
                     game["lead_angle"] = calculate_lead_angle(phases, game["flight_time"], game["a"])
                     game["aim_error_sum"] += abs(game["theta"]-game["lead_angle"]) * DT
