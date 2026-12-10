@@ -34,7 +34,7 @@ CRASH_ANGLE = 1.05
 MAX_STICK_TRAVEL_PX = SCREEN_HEIGHT * 0.4 # How far the mouse moves from center to its -1 or +1 position of the stick
 LEAD_JET_DISTANCE = 0.67 * SCREEN_HEIGHT
 
-TARGET_ALIGNMENT_TOLERANCE = math.radians(5) #degrees
+TARGET_ALIGNMENT_TOLERANCE = math.radians(2) #degrees to radians, switched to 2 because when the jet's movement is bound because of high a, doing nothing gets you a high score
 
 DT = 1/240 # 1 / ((60 frames per second) * (4 repetitions per frame cuz otherwise its too slow)) -> frame and frame cancel and 1/s becomes s so 1/240s   TIME PER ONE OF THE 4 STEPS
 U = 3
@@ -81,6 +81,44 @@ KEY_PRESSED_TO_PILOT_MODE = {
         pygame.K_KP4:"pd_scaled", 
         pygame.K_5:"autopilot", 
         pygame.K_KP5:"autopilot"}
+
+
+LAG = 100
+
+ODD_PLAYER_RUNS = [
+    ("ladder", "unassisted", 0,   0.5),
+    ("ladder", "unassisted", 0,   0.5),
+    ("ladder", "unassisted", 0,   0.5),
+    ("ladder", "unassisted", 0,   0.5),
+    ("ladder", "unassisted", 0,   0.5),
+    ("ladder", "unassisted", LAG, 0.5),
+    ("ladder", "unassisted", LAG, 0.5),
+    ("ladder", "unassisted", LAG, 0.5),
+    ("lead",   "pd_scaled",  0,   1),
+    ("lead",   "unassisted", 0,   1),
+    ("lead",   "unassisted", LAG, 1),
+    ("lead",   "pd_scaled",  0,   1),
+    ("lead",   "pd_scaled",  LAG, 1),
+    ("lead",   "pd_scaled",  0,   5),
+]
+
+EVEN_PLAYER_RUNS = [
+    ("ladder", "unassisted", 0,   0.5),
+    ("ladder", "unassisted", 0,   0.5),
+    ("ladder", "unassisted", LAG, 0.5),
+    ("ladder", "unassisted", LAG, 0.5),
+    ("ladder", "unassisted", LAG, 0.5),
+    ("ladder", "unassisted", 0,   0.5),
+    ("ladder", "unassisted", 0,   0.5),
+    ("ladder", "unassisted", 0,   0.5),
+    ("lead",   "pd_scaled",  0,   1),
+    ("lead",   "pd_scaled",  0,   5),
+    ("lead",   "pd_scaled",  LAG, 1),
+    ("lead",   "pd_scaled",  0,   1),
+    ("lead",   "unassisted", LAG, 1),
+    ("lead",   "unassisted", 0,   1),
+]
+
 
 current_folder = os.path.dirname(os.path.abspath(__file__))
 
@@ -248,7 +286,7 @@ def fetch_last_attempt(game, player_name):
 def ask_ch_rating():
     write_out_difficulty_details()
     while True:
-        answer = input("How difficult was the tracking (1-10): ").strip()
+        answer = input("How difficult was the tracking according to the scale? : ").strip()
         if answer.isdigit() and (1 <= int(answer) <= 10):
             return answer
         print()
@@ -268,17 +306,20 @@ def draw_start_screen(screen, game_mode, fonts, keybinds_panel_image):
 
 def draw_flight_info(screen, game, fonts):
     
-    if game["game_mode"] == "freeflight":    
-        draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
+    if game["game_mode"] == "freeflight":
+        if not game["parameters_locked"]:
+            draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
         if game["game_state"] == "flying":
             draw_text_with_shadow(f"{game['flight_time']:.1f} s", fonts["big"], (255,255,255), SCREEN_WIDTH//2, scaled(60), screen)
     elif game["game_mode"] == "ladder":
-        draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
+        if not game["parameters_locked"]:
+            draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
         if game["game_state"] == "flying":
             draw_text_with_shadow(f"a = {game['a']:.1f}", fonts["big"], (255,255,255), SCREEN_WIDTH//2, scaled(60), screen)
             draw_text_with_shadow(f"time: {game['flight_time']:.1f} s", fonts["medium"], (255,230,240), SCREEN_WIDTH//2, scaled(104), screen)
     elif game["game_mode"] == "lead":
-        draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
+        if not game["parameters_locked"]:
+            draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
         if game["game_state"] == "flying":
             draw_text_with_shadow(f"{(abs(30-game['flight_time'])):.1f} s", fonts["big"], (255,255,255), SCREEN_WIDTH//2, scaled(60), screen)
             percent = round(100*game["time_on_target"]/game["flight_time"]) if game["flight_time"] != 0 else 0
@@ -324,11 +365,9 @@ def get_rotated(image, angle):
 
 def write_out_difficulty_details():
     print()
-    print("1-3: Easy, no pilot compensation needed for desired aircraft performance")
-    print("4-6: Annoying but doable, minor to moderate pilot compensation needed")
-    print("7-9: Hard, considerable pilot compensation needed")
-    print("10: Impossible, desired performance not achiavable")
     print()
+    print("Look at the printed Cooper-Harper rating scale")
+    
            
 def draw_a_jet(screen, jet_image, angle, position_from_center_x, position_from_center_y, game_time=0):
     #Complications I stumbled upon: I cannot keep track of the center of mass since 
@@ -483,7 +522,7 @@ def calculate_phases(seed):
     random_number_maker = random.Random(seed) # Ensures every random run is the same. basically just put this random.Random(seed) with literally any number and then just take a unirofmly random number random_number_maker.uniform(0,2*pi) and it always gives the same random numbers for every player run. its like seeds in minecraft xD
     return [random_number_maker.uniform(0,2*math.pi) for _ in range(8)]
 def calculate_lead_angle(phases, flight_time, a):
-    return 0.9*make_max_target(a)*(0.5668*math.sin(0.4189*flight_time + phases[0]) + 0.2519*math.sin(0.6283*flight_time + phases[1]) + 0.0907*math.sin(1.0472*flight_time + phases[2]) + 0.0463*math.sin(1.4661*flight_time + phases[3]) + 0.0187*math.sin(2.3038*flight_time + phases[4]) + 0.0134*math.sin(2.7227*flight_time + phases[5]) + 0.0078*math.sin(3.5605*flight_time + phases[6]) + 0.0043*math.sin(4.8171*flight_time + phases[7]) )
+    return 0.9*make_max_target(max(a, 5))*(0.5668*math.sin(0.4189*flight_time + phases[0]) + 0.2519*math.sin(0.6283*flight_time + phases[1]) + 0.0907*math.sin(1.0472*flight_time + phases[2]) + 0.0463*math.sin(1.4661*flight_time + phases[3]) + 0.0187*math.sin(2.3038*flight_time + phases[4]) + 0.0134*math.sin(2.7227*flight_time + phases[5]) + 0.0078*math.sin(3.5605*flight_time + phases[6]) + 0.0043*math.sin(4.8171*flight_time + phases[7]) )
 
 
 
@@ -513,19 +552,20 @@ def save_run_if_finished(game, player_name):
     if not game["just_finished"]:
         return
     game["just_finished"] = False
-    if IN_BROWSER or game["game_mode"] == "freeflight":
+    if IN_BROWSER or game["game_mode"] == "freeflight" or player_name == "-":
         return
+    
     game["attempt_count"] += 1
     
     
     if game["game_mode"] == "ladder":
-        add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2),"-", game["stick_reversals"],round(game["stick_travel_total"], 2) ,"-", "-")
+        add_run_to_csv(player_name, GAME_MODE_LABELS[game["game_mode"]], game["attempt_count"], PILOT_MODE_LABELS[game["pilot_mode"]], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2),"-", game["stick_reversals"],round(game["stick_travel_total"], 2) ,"-", "-")
         
     elif game["game_mode"] == "lead":
         if game["pilot_mode"] == "autopilot":
-            add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],"-",round(game["aim_error_sum"] / game["flight_time"], 5), "-")
+            add_run_to_csv(player_name, GAME_MODE_LABELS[game["game_mode"]], game["attempt_count"],PILOT_MODE_LABELS[game["pilot_mode"]], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],"-",round(game["aim_error_sum"] / game["flight_time"], 5), "-")
         else:
-            add_run_to_csv(player_name, game["game_mode"], game["attempt_count"], game["pilot_mode"], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],round(game["stick_travel_total"], 2), round(game["aim_error_sum"] / game["flight_time"], 5), ask_ch_rating())
+            add_run_to_csv(player_name, GAME_MODE_LABELS[game["game_mode"]], game["attempt_count"], PILOT_MODE_LABELS[game["pilot_mode"]], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],round(game["stick_travel_total"], 2), round(game["aim_error_sum"] / game["flight_time"], 5), ask_ch_rating())
 
 def parameters_locked_pixel(screen, sky_image):
     r, g, b, _ = sky_image.get_at((4,4))
@@ -539,6 +579,20 @@ def increase_lag(game):
 def decrease_lag(game):
     game["lag_ms"] = max(0, game["lag_ms"] - LAG_STEP_MS)                        
     game["queue"] = get_decreased_queue(game["lag_ms"], game["queue"])
+
+
+def load_study_run(game, runs):
+    n = game["attempt_count"] + 1
+    if n > len(runs):
+        print("Study finished, close the game.")
+        return
+    game["game_mode"], game["pilot_mode"], game["lag_ms"], game["a"] = runs[n-1]
+    game["game_state"] = "start"
+    reset_run(game)
+    #print(f"Run {n}: {game['game_mode']}, {game['pilot_mode']}, {game['lag_ms']} ms, a = {game['a']}  -> player presses SPACE")
+    print(f"Run {n} -> press SPACE")
+
+
 
 async def main():
 
@@ -584,7 +638,7 @@ async def main():
 
     
     
-    a_preset = [1, 2, 4, 9, 21]
+    a_preset = [1, 2, 4, 5, 9, 21]
     
     
 
@@ -615,7 +669,7 @@ async def main():
         "a_counter" : 0,
         "pilot_mode" : "unassisted",
         "game_mode" : next(mode_cycler),
-        "parameters_locked" : True,
+        "parameters_locked" : False,
         "gust_generator_random" : random.Random(20.06),
         "fps" : 0,
         "last_far_x_pos" : None,
@@ -623,6 +677,7 @@ async def main():
         "aim_error_sum" : 0,
         "stick_reversals" : 0,
         "last_stick_direction" : 0
+        
     }
 
     
@@ -647,7 +702,10 @@ async def main():
             if player_name == "":
                 player_name = f"P{get_latest_player_number() + 1}"
                 break
-            
+
+            if player_name == "-":
+                break
+
             if player_name[0].upper() == "P" and player_name[1:].isdigit() and int(player_name[1:]) >= 1 and int(player_name[1:]) <= get_latest_player_number():
                 player_name = f"P{int(player_name[1:])}"
                 break
@@ -658,6 +716,14 @@ async def main():
         player_name = "web_guest"
     print()
     print(f"Current player: {player_name}")
+
+    game["research_mode"] = player_name[0] == "P"
+    if game["research_mode"]:
+        runs = EVEN_PLAYER_RUNS if int(player_name[1:]) % 2 == 0 else ODD_PLAYER_RUNS
+        load_study_run(game, runs)
+
+    
+    
     
         
     
@@ -690,9 +756,13 @@ async def main():
                     game["parameters_locked"] = True
                 elif event.key == pygame.K_u and event.mod & pygame.KMOD_CTRL and event.mod & pygame.KMOD_SHIFT:
                     game["parameters_locked"] = False
+
+                if event.key == pygame.K_BACKSPACE and game["research_mode"]:
+                    if game["game_state"] != "flying" and game["attempt_count"] > 0:
+                        game["attempt_count"] -= 1
+                    load_study_run(game, runs)
                 
                 if not game["parameters_locked"]:
-                    
                     if event.key == pygame.K_UP:   
                         if game["game_mode"] != "ladder":                     
                             game["a_counter"] += 1
@@ -738,6 +808,9 @@ async def main():
                     if event.key == pygame.K_SPACE:
                         if game["game_state"] == "finished":
                             game["game_state"] = "start"
+                            if game["research_mode"]:
+                                load_study_run(game, runs)
+
                         else:
                             game["game_state"] = "flying"
                             pygame.mouse.set_pos((round(SCREEN_WIDTH * 0.75), SCREEN_HEIGHT // 2))
@@ -780,7 +853,8 @@ async def main():
         steps_per_frame = max(1, min(round(ms / 1000 / DT), 24))  # (1/DT)/(1000/ms) At the desired frame rate, it mathces the 4 frames needed (240 / 60 = 4)  and at lower frame rates it increases the amount of repetitions ensuring that the game runs at the same rate even if the pc is slow (for example fps = 30 then the repetitions are 240 / 30 = 8, so it catches up and it moves as usual, just a little more jumpy and laggy). 
         for step in range(steps_per_frame):
             game["game_time"] += DT
-            if game["game_state"] == "flying":                
+            if game["game_state"] == "flying":  
+                game["flight_time"] += DT              
                 game["queue"].append(game["u"])
                 u_used = game["queue"].pop(0)
                 game["gust"] = 0.992 * game["gust"] + game["gust_generator_random"].gauss(0, 0.05) # 0.992 chosen so it fades to HALF of the gust in about ln(0.5)/ln(0.992) = 86.30 steps which is about 86.3 * DT = 0.359 seconds. And random values will mostly be between 0.1 and -0.1 cuz of standard deviation being 0.05 cuz 95 rule is 2*0.05 = 0.1.. 0.4 s.d. and 0.1 to -0.1 is per kick fix comment          
@@ -821,7 +895,7 @@ async def main():
                     if game["a"] > 40:
                         game["game_state"] = "finished"
                         game["just_finished"] = True
-                game["flight_time"] += DT
+                
 
 
             elif game["game_state"] == "start": # initial game screen
