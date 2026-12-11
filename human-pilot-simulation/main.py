@@ -20,7 +20,7 @@ SCALE = SCREEN_WIDTH / 1200
 def scaled(number):
     return round(number * SCALE)
 
-SHOW_FPS = True
+SHOW_FPS = False
 
 #Where the jet's center of mass sits in the image, as a fraction of the
 #image's width and height, measured from the top-left corner. Those numbers
@@ -71,54 +71,55 @@ GAME_MODE_LABELS = {
 }
 
 KEY_PRESSED_TO_PILOT_MODE = {
-        pygame.K_1:"unassisted", 
-        pygame.K_KP1:"unassisted", 
-        pygame.K_2:"pid", 
-        pygame.K_KP2:"pid", 
-        pygame.K_3:"pd_hold", 
-        pygame.K_KP3:"pd_hold", 
-        pygame.K_4:"pd_scaled", 
-        pygame.K_KP4:"pd_scaled", 
-        pygame.K_5:"autopilot", 
-        pygame.K_KP5:"autopilot"}
+    pygame.K_1:"unassisted", 
+    pygame.K_KP1:"unassisted", 
+    pygame.K_2:"pid", 
+    pygame.K_KP2:"pid", 
+    pygame.K_3:"pd_hold", 
+    pygame.K_KP3:"pd_hold", 
+    pygame.K_4:"pd_scaled", 
+    pygame.K_KP4:"pd_scaled", 
+    pygame.K_5:"autopilot", 
+    pygame.K_KP5:"autopilot"}
 
+LADDER_START_A = 0.2
 
 LAG = 100
+LEAD_A = 0.3
 
 ODD_PLAYER_RUNS = [
-    ("ladder", "unassisted", 0,   0.5),
-    ("ladder", "unassisted", 0,   0.5),
-    ("ladder", "unassisted", 0,   0.5),
-    ("ladder", "unassisted", 0,   0.5),
-    ("ladder", "unassisted", 0,   0.5),
-    ("ladder", "unassisted", LAG, 0.5),
-    ("ladder", "unassisted", LAG, 0.5),
-    ("ladder", "unassisted", LAG, 0.5),
-    ("lead",   "pd_scaled",  0,   1),
-    ("lead",   "unassisted", 0,   1),
-    ("lead",   "unassisted", LAG, 1),
-    ("lead",   "pd_scaled",  0,   1),
-    ("lead",   "pd_scaled",  LAG, 1),
+    ("ladder", "unassisted", 0,   LADDER_START_A),
+    ("ladder", "unassisted", 0,   LADDER_START_A),
+    ("ladder", "unassisted", LAG, LADDER_START_A),
+    ("ladder", "unassisted", LAG, LADDER_START_A),
+    ("ladder", "unassisted", 0,   LADDER_START_A),
+    ("ladder", "unassisted", 0,   LADDER_START_A),
+    ("ladder", "unassisted", LAG, LADDER_START_A),
+    ("lead",   "pd_scaled",  0,   LEAD_A),
+    ("lead",   "unassisted", 0,   LEAD_A),
+    ("lead",   "unassisted", 0,   LEAD_A),
+    ("lead",   "unassisted", LAG, LEAD_A),
+    ("lead",   "pd_scaled",  0,   LEAD_A),
+    ("lead",   "pd_scaled",  LAG, LEAD_A),
     ("lead",   "pd_scaled",  0,   5),
 ]
 
 EVEN_PLAYER_RUNS = [
-    ("ladder", "unassisted", 0,   0.5),
-    ("ladder", "unassisted", 0,   0.5),
-    ("ladder", "unassisted", LAG, 0.5),
-    ("ladder", "unassisted", LAG, 0.5),
-    ("ladder", "unassisted", LAG, 0.5),
-    ("ladder", "unassisted", 0,   0.5),
-    ("ladder", "unassisted", 0,   0.5),
-    ("ladder", "unassisted", 0,   0.5),
-    ("lead",   "pd_scaled",  0,   1),
+    ("ladder", "unassisted", 0,   LADDER_START_A),
+    ("ladder", "unassisted", LAG, LADDER_START_A),
+    ("ladder", "unassisted", 0,   LADDER_START_A),
+    ("ladder", "unassisted", 0,   LADDER_START_A),
+    ("ladder", "unassisted", LAG, LADDER_START_A),
+    ("ladder", "unassisted", LAG, LADDER_START_A),
+    ("ladder", "unassisted", 0,   LADDER_START_A),
+    ("lead",   "pd_scaled",  0,   LEAD_A),
+    ("lead",   "unassisted", 0,   LEAD_A),
     ("lead",   "pd_scaled",  0,   5),
-    ("lead",   "pd_scaled",  LAG, 1),
-    ("lead",   "pd_scaled",  0,   1),
-    ("lead",   "unassisted", LAG, 1),
-    ("lead",   "unassisted", 0,   1),
+    ("lead",   "pd_scaled",  LAG, LEAD_A),
+    ("lead",   "pd_scaled",  0,   LEAD_A),
+    ("lead",   "unassisted", LAG, LEAD_A),
+    ("lead",   "unassisted", 0,   LEAD_A),
 ]
-
 
 current_folder = os.path.dirname(os.path.abspath(__file__))
 
@@ -228,16 +229,16 @@ def draw_transparent_rect(x_center, y_center, width, height, color_with_transpar
     rect = rectangle_surface.get_rect(center=(x_center,y_center)) # center the rect position
     screen.blit(rectangle_surface, (rect.x,rect.y))
 
-def add_run_to_csv(player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, time_on_target, stick_reversals,stick_travel_total, aim_error_average, CH_rating): # Adding this so I can create a mini research    
+def add_run_to_csv(player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, time_on_target, stick_reversals,stick_travel_total, aim_error_average, crashes, CH_rating): # Adding this so I can create a mini research    
     csv_path = os.path.join(current_folder, "player_runs.csv")
-    row = [player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, time_on_target, stick_reversals,stick_travel_total,aim_error_average, CH_rating] # Cooper-Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
+    row = [player_name, game_mode, attempt_count, pilot_mode, lag, a, flight_time, time_on_target, stick_reversals,stick_travel_total,aim_error_average, crashes,  CH_rating] # Cooper-Harper rating scale, scale for rating the difficulty or handling an aircraft - only after the lead jet mode
     while True:
         try:
             file_is_empty = (not os.path.exists(csv_path)) or (os.path.getsize(csv_path) == 0) # either it stops at it not existing or if it exists checks if empty
             with open(csv_path, "a", newline="") as csv_file:        
                 writer = csv.writer(csv_file)        
                 if file_is_empty:
-                    writer.writerow(["Player name", "Game mode", "Attempt count (per player)", "Pilot mode", "Lag (ms)", "Instability coefficient 'a' ", "Flight time (s)", "Time on target (s)",  "Stick reversals","Stick travel total", "Aim error average","CH_rating"])
+                    writer.writerow(["Player name", "Game mode", "Attempt count (per player)", "Pilot mode", "Lag (ms)", "Instability coefficient 'a' ", "Flight time (s)", "Time on target (s)",  "Stick reversals","Stick travel total", "Aim error average", "Crashes","CH_rating"])
                 writer.writerow(row)
             return
         except PermissionError:
@@ -322,11 +323,12 @@ def draw_flight_info(screen, game, fonts):
             draw_text_with_shadow(f"Game mode: {GAME_MODE_LABELS[game['game_mode']]}  |  Pilot mode: {PILOT_MODE_LABELS[game['pilot_mode']]}  |  a = {game['a']:.1f}  |  {game['lag_ms']} ms lag", fonts["small"], (255,255,255), SCREEN_WIDTH//2, scaled(23), screen) 
         if game["game_state"] == "flying":
             draw_text_with_shadow(f"{(abs(30-game['flight_time'])):.1f} s", fonts["big"], (255,255,255), SCREEN_WIDTH//2, scaled(60), screen)
-            percent = round(100*game["time_on_target"]/game["flight_time"]) if game["flight_time"] != 0 else 0
-            if game["on_target"]:
-                draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,205,90), SCREEN_WIDTH//2, scaled(104), screen)
-            else:
-                draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,230,240), SCREEN_WIDTH//2, scaled(104), screen)
+            if not game["research_mode"]:
+                percent = round(100*game["time_on_target"]/game["flight_time"]) if game["flight_time"] != 0 else 0
+                if game["on_target"]:
+                    draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,205,90), SCREEN_WIDTH//2, scaled(104), screen)
+                else:
+                    draw_text_with_shadow(f"on target: {percent}%", fonts["medium"], (255,230,240), SCREEN_WIDTH//2, scaled(104), screen)
 
 
 
@@ -350,9 +352,12 @@ def get_end_details(game):
     elif game["game_mode"] == "lead":
         percent = round(100 * (game["time_on_target"] / 30))
         if t >= 30:
-            return {"title" : "TIME'S UP!", "message" : f"On target: {percent}%", "color" : emerald}
-        else:
-            return {"title" : "LOST CONTROL", "message" : f"Survived: {t:.1f} s | On target: {percent}%", "color" : crimson}
+            if game["research_mode"]:
+                return {"title" : "TIME'S UP!", "message" : "Run finished", "color" : emerald}
+            else:
+                return {"title" : "TIME'S UP!", "message" : f"On target: {percent}%  |  Crashes: {game['crashes']}", "color" : emerald}
+        #else:
+        #    return {"title" : "LOST CONTROL", "message" : f"Survived: {t:.1f} s | On target: {percent}%", "color" : crimson}
 
 
 def get_rotated(image, angle):
@@ -544,8 +549,9 @@ def reset_run(game): # no returning needed since it alters the game dict directl
     game["last_stick"] = 0
     game["stick_reversals"] = 0
     game["last_stick_direction"] = 0
+    game["crashes"] = 0
     if game["game_mode"] == "ladder":
-        game["a"] = 0.5
+        game["a"] = LADDER_START_A
     
 
 def save_run_if_finished(game, player_name):
@@ -559,13 +565,14 @@ def save_run_if_finished(game, player_name):
     
     
     if game["game_mode"] == "ladder":
-        add_run_to_csv(player_name, GAME_MODE_LABELS[game["game_mode"]], game["attempt_count"], PILOT_MODE_LABELS[game["pilot_mode"]], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2),"-", game["stick_reversals"],round(game["stick_travel_total"], 2) ,"-", "-")
+        add_run_to_csv(player_name, GAME_MODE_LABELS[game["game_mode"]], game["attempt_count"], PILOT_MODE_LABELS[game["pilot_mode"]], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2),"-", game["stick_reversals"],round(game["stick_travel_total"], 2) ,"-", "-", "-")
         
     elif game["game_mode"] == "lead":
         if game["pilot_mode"] == "autopilot":
-            add_run_to_csv(player_name, GAME_MODE_LABELS[game["game_mode"]], game["attempt_count"],PILOT_MODE_LABELS[game["pilot_mode"]], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],"-",round(game["aim_error_sum"] / game["flight_time"], 5), "-")
+            add_run_to_csv(player_name, GAME_MODE_LABELS[game["game_mode"]], game["attempt_count"],PILOT_MODE_LABELS[game["pilot_mode"]], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],"-",round(game["aim_error_sum"] / game["flight_time"], 5), game["crashes"], "-")
         else:
-            add_run_to_csv(player_name, GAME_MODE_LABELS[game["game_mode"]], game["attempt_count"], PILOT_MODE_LABELS[game["pilot_mode"]], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],round(game["stick_travel_total"], 2), round(game["aim_error_sum"] / game["flight_time"], 5), ask_ch_rating())
+            add_run_to_csv(player_name, GAME_MODE_LABELS[game["game_mode"]], game["attempt_count"], PILOT_MODE_LABELS[game["pilot_mode"]], game["lag_ms"], round(game["a"], 2), round(game["flight_time"], 2), round(game["time_on_target"], 2), game["stick_reversals"],round(game["stick_travel_total"], 2), round(game["aim_error_sum"] / game["flight_time"], 5), game["crashes"],ask_ch_rating())
+    pygame.event.clear()
 
 def parameters_locked_pixel(screen, sky_image):
     r, g, b, _ = sky_image.get_at((4,4))
@@ -584,8 +591,10 @@ def decrease_lag(game):
 def load_study_run(game, runs):
     n = game["attempt_count"] + 1
     if n > len(runs):
-        print("Study finished, close the game.")
-        return
+        print("Study finished, closing the game.")
+        pygame.quit()
+        sys.exit()
+        
     game["game_mode"], game["pilot_mode"], game["lag_ms"], game["a"] = runs[n-1]
     game["game_state"] = "start"
     reset_run(game)
@@ -638,7 +647,7 @@ async def main():
 
     
     
-    a_preset = [1, 2, 4, 5, 9, 21]
+    a_preset = [0.3, 1, 2, 4, 5, 9, 21]
     
     
 
@@ -669,14 +678,15 @@ async def main():
         "a_counter" : 0,
         "pilot_mode" : "unassisted",
         "game_mode" : next(mode_cycler),
-        "parameters_locked" : False,
+        "parameters_locked" : True,
         "gust_generator_random" : random.Random(20.06),
         "fps" : 0,
         "last_far_x_pos" : None,
         "attempt_count" : 0,
         "aim_error_sum" : 0,
         "stick_reversals" : 0,
-        "last_stick_direction" : 0
+        "last_stick_direction" : 0,
+        "crashes" : 0
         
     }
 
@@ -891,7 +901,7 @@ async def main():
                         game["just_finished"] = True
 
                 elif game["game_mode"] == "ladder":                                
-                    game["a"] = 0.5 + game["flight_time"]/15
+                    game["a"] = LADDER_START_A + game["flight_time"]/15
                     if game["a"] > 40:
                         game["game_state"] = "finished"
                         game["just_finished"] = True
@@ -905,8 +915,21 @@ async def main():
                 game["theta"], game["omega"] = physics_step(game["theta"], game["omega"], game["a"], game["gust"], u_used) 
             
             if abs(game["theta"]) > CRASH_ANGLE and game["game_state"] == "flying": # Resets the plane when it is clear it will crash
-                game["game_state"] = "finished"
-                game["just_finished"] = True
+                
+                if game["game_mode"] == "lead": # since there was a limitiation in my study that people crashing quickly yield very little data I made it so that it just resets and stops only at the end of the 30 seconds
+                    game["crashes"] += 1
+                    game["theta"] = 0.05
+                    game["omega"] = 0
+                    game["command"] = 0
+                    game["u"] = 0
+                    game["stick"] = 0
+                    game["last_stick"] = 0
+                    game["queue"] = [0] * get_queue_length(game["lag_ms"])
+                    pygame.mouse.set_pos((round(SCREEN_WIDTH * 0.75), SCREEN_HEIGHT // 2))
+                else:
+                    game["game_state"] = "finished"
+                    game["just_finished"] = True
+
                 
                 
                 
